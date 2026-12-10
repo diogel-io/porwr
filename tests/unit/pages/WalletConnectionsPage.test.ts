@@ -61,6 +61,11 @@ const ALICE = { id: 'a'.repeat(64), alias: 'alice', createdAt: '2026-01-01' };
 const BOB = { id: 'b'.repeat(64), alias: 'bob', createdAt: '2026-01-02' };
 
 import WalletConnectionsPage from '@/pages/dashboard/WalletConnectionsPage.vue';
+import {
+  COINOS_V2_CONNECTION_RETIRED,
+  WALLET_PROVIDERS,
+  type WalletConnectMode,
+} from '@/types/wallet-provider';
 
 const VALID_URI = `nostr+walletconnect://${'b'.repeat(64)}?relay=wss%3A%2F%2Frelay.example.com&secret=${'1'.repeat(64)}`;
 
@@ -380,5 +385,69 @@ describe('the wallets shown are the active account’s (#304)', () => {
     );
     expect(mocks.listNip47Connections).not.toHaveBeenCalled();
     expect(wrapper.find('[data-testid="connect-coinos"]').exists()).toBe(false);
+  });
+});
+
+describe('Coinos v3 on the wallet connections page (diogel-io/workspace#252)', () => {
+  function setCoinosConnectMode(mode: WalletConnectMode): void {
+    (WALLET_PROVIDERS.coinos as { connectMode: WalletConnectMode }).connectMode = mode;
+  }
+
+  afterEach(() => {
+    setCoinosConnectMode('authorize');
+  });
+
+  it('opens the paste flow with Coinos instructions, and no wallet window, once Coinos is pasted (WC-16)', async () => {
+    setCoinosConnectMode('paste');
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="connect-coinos"]').trigger('click');
+    await flushPromises();
+
+    expect(mocks.connect).not.toHaveBeenCalled();
+    expect(wrapper.find('.expansion').attributes('data-open')).toBe('true');
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').text()).toBe(
+      'walletManagement.import.pasteFromProvider:Coinos',
+    );
+  });
+
+  it('still opens the Coinos approval window while Coinos serves v2', async () => {
+    mocks.connect.mockResolvedValue({ status: 'cancelled' });
+    const wrapper = await mountPage();
+
+    await wrapper.find('[data-testid="connect-coinos"]').trigger('click');
+    await flushPromises();
+
+    expect(mocks.connect).toHaveBeenCalledWith('coinos', ALICE.id, undefined);
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').exists()).toBe(false);
+  });
+
+  it('offers to paste a new connection when an old Coinos connection has stopped working (WC-18)', async () => {
+    mocks.importNip47Connection.mockResolvedValue({ id: 'pasted' });
+    mocks.getNip47Info.mockRejectedValue(new Error(COINOS_V2_CONNECTION_RETIRED));
+    const wrapper = await mountPage();
+
+    await wrapper.find('[data-testid="nwc-uri"] input').setValue(VALID_URI);
+    await wrapper.find('[data-testid="import-connection"]').trigger('click');
+    await flushPromises();
+
+    const call = mocks.notify.mock.calls.find(
+      ([options]) => (options as { message?: string }).message === COINOS_V2_CONNECTION_RETIRED,
+    );
+    expect(call).toBeDefined();
+    const options = call![0] as {
+      type: string;
+      actions: { label: string; handler: () => void }[];
+    };
+    expect(options.type).toBe('negative');
+    expect(options.actions[0]!.label).toBe('walletManagement.actions.pasteNewConnection');
+
+    options.actions[0]!.handler();
+    await flushPromises();
+    expect(wrapper.find('.expansion').attributes('data-open')).toBe('true');
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').text()).toBe(
+      'walletManagement.import.pasteFromProvider:Coinos',
+    );
   });
 });

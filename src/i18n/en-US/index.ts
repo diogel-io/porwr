@@ -401,6 +401,7 @@ export default {
       hideImport: 'Hide',
       importWallet: 'Connect wallet',
       importConnection: 'Import connection',
+      pasteNewConnection: 'Paste a new connection',
       cancel: 'Cancel',
       payInvoice: 'Pay invoice',
       balance: 'Balance',
@@ -433,6 +434,8 @@ export default {
       customHubUnencrypted:
         'This Hub is reached without encryption, so a device on your network could see the passwords you type into it. Use it only on a home network you trust.',
       pasteTitle: 'Paste a connection string instead',
+      pasteFromProvider:
+        'In {provider}, make a new app connection, copy its nostr+walletconnect:// connection string and paste it below. {provider} answers payments only while its app is open, or with background mode turned on.',
       pasteCaption:
         'For any other Nostr Wallet Connect wallet, copy its nostr+walletconnect:// connection string and paste it here.',
       connectionLabel: 'Connection label',

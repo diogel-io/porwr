@@ -35,8 +35,13 @@ import {
   type WalletConnectOutcome,
 } from '@/services/wallet-connect-channel';
 import {
+  COINOS_APP_NOT_ANSWERING,
+  COINOS_V2_CONNECTION_RETIRED,
   WALLET_PROVIDERS,
   createWalletProviderId,
+  isCoinosV2Connection,
+  isCoinosV2Retired,
+  isCoinosV3Connection,
   resolveWalletProviderOrigin,
 } from '@/types/wallet-provider';
 import { createPubkey } from '@/types/pubkey';
@@ -49,7 +54,11 @@ import {
   summarizeNip47Connection,
   upsertNip47Connection,
 } from '../services/nip47-connection-store';
-import { allowedWalletRelays, nip47Client } from '../services/nip47-client';
+import {
+  allowedWalletRelays,
+  nip47Client,
+  Nip47ResponseTimeoutError,
+} from '../services/nip47-client';
 import {
   appendNip47PaymentHistory,
   listNip47PaymentHistory,
@@ -456,6 +465,35 @@ async function withNegotiatedEncryption(
   return { ...connection, capabilities: info.capabilities, encryption: info.encryption };
 }
 
+/**
+ * A wallet that did not answer, explained in terms of the wallet when Porwr can tell why (WC-17,
+ * WC-18). It is still a `Nip47ResponseTimeoutError`, so a website is told only that the wallet did
+ * not answer in time, and a payment is never reported to it as failed.
+ */
+export class WalletNotAnsweringError extends Nip47ResponseTimeoutError {
+  constructor(message: string) {
+    super();
+    this.message = message;
+  }
+}
+
+/**
+ * Replaces a timeout from a Coinos wallet with a message that says why it may not have answered.
+ * Any other error, and a timeout from any other wallet, is returned unchanged.
+ */
+export function explainWalletTimeout(connection: Nip47Connection, error: unknown): unknown {
+  if (!(error instanceof Nip47ResponseTimeoutError) || error instanceof WalletNotAnsweringError) {
+    return error;
+  }
+  if (isCoinosV3Connection(connection)) {
+    return new WalletNotAnsweringError(COINOS_APP_NOT_ANSWERING);
+  }
+  if (isCoinosV2Retired() && isCoinosV2Connection(connection)) {
+    return new WalletNotAnsweringError(COINOS_V2_CONNECTION_RETIRED);
+  }
+  return error;
+}
+
 export async function handleNip47GetBalance(
   payload: Nip47ConnectionRequest,
 ): Promise<HandlerResult<Nip47BalanceResponse>> {
@@ -463,10 +501,13 @@ export async function handleNip47GetBalance(
   const accountPubkey = requireWalletAccount(vaultData, payload);
   const connection = requireUsableConnection(vaultData, accountPubkey, payload.connectionId);
 
-  const balance = await nip47Client.getBalance(
-    await withNegotiatedEncryption(accountPubkey, connection),
-  );
-  return { success: true, data: balance };
+  const negotiated = await withNegotiatedEncryption(accountPubkey, connection);
+  try {
+    const balance = await nip47Client.getBalance(negotiated);
+    return { success: true, data: balance };
+  } catch (error: unknown) {
+    throw explainWalletTimeout(negotiated, error);
+  }
 }
 
 export async function handleNip47PayInvoice(
@@ -509,7 +550,8 @@ export async function handleNip47PayInvoice(
         }
       },
     });
-  } catch (error: unknown) {
+  } catch (caught: unknown) {
+    const error = explainWalletTimeout(connection, caught);
     // A payment refused before it was sent is not a payment, and the vault is locked anyway.
     if (!notSent) {
       await recordPaymentHistory(
@@ -568,6 +610,11 @@ export async function handleNip47AuthorizationBegin(
     throw new Error('Unsupported wallet provider');
   }
   const provider = WALLET_PROVIDERS[providerId];
+  // A wallet with no approval page Porwr can open is connected by pasting its connection string
+  // (WC-16). Refused here too, so a page from before the switch cannot open one.
+  if (provider.connectMode !== 'authorize') {
+    throw new Error(`${provider.name} is connected by pasting a connection string`);
+  }
   const origin = resolveWalletProviderOrigin(provider, payload.customOrigin);
   if (!origin) {
     throw new Error(

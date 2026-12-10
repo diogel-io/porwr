@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Nip47ResponseTimeoutError } from '@/../src-bex/services/nip47-client';
+import { COINOS_APP_NOT_ANSWERING } from '@/types/wallet-provider';
 import { LOCKED_BEFORE_PAYMENT } from '@/../src-bex/handlers/nip47';
 import {
   NOT_A_BOLT11_INVOICE,
@@ -536,6 +537,19 @@ describe('WebLN handlers', () => {
       vi.mocked(handleNip47PayInvoice).mockRejectedValue(new Nip47ResponseTimeoutError());
 
       await expect(pay()).rejects.toThrow(WEBLN_PAYMENT_UNCONFIRMED);
+    });
+
+    // Porwr explains an unanswered Coinos wallet to the user, but a site is never told which wallet
+    // the user has (diogel-io/workspace#252, porwr#370).
+    it('tells a site only that a Coinos wallet did not answer in time', async () => {
+      vi.mocked(handleNip47PayInvoice).mockRejectedValue(
+        Object.assign(new Nip47ResponseTimeoutError(), { message: COINOS_APP_NOT_ANSWERING }),
+      );
+
+      const failure = (await pay().catch((error: unknown) => error)) as Error;
+
+      expect(failure.message).toBe(WEBLN_PAYMENT_UNCONFIRMED);
+      expect(failure.message).not.toContain('Coinos');
     });
 
     it('passes on Porwr’s own message for a payment refused before it was sent', async () => {
