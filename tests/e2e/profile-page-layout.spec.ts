@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/extension';
 import { createVault, seedAccount } from './fixtures/vault';
 import { readBannerPaint } from './fixtures/banner';
+import { startEmptyRelay, useOnlyRelay, type EmptyRelay } from './fixtures/empty-relay';
 
 /**
  * The Profile page's avatar is shown whole, at a size that reads as an avatar (#200).
@@ -15,9 +16,24 @@ import { readBannerPaint } from './fixtures/banner';
 /** Below this the avatar stops reading as a picture of someone. The header's own floor is 64px. */
 const MIN_AVATAR_PX = 60;
 
+/**
+ * The only relay the pages read, so the account's profile is empty by construction. The shared test
+ * key's public profile is anyone's to write, and since 2026-12-11 it has a banner.
+ */
+let relay: EmptyRelay;
+
+test.beforeEach(async () => {
+  relay = await startEmptyRelay();
+});
+
+test.afterEach(async () => {
+  await relay.close();
+});
+
 const openProfile = async (openPage: (hash: string) => Promise<Page>, width: number) => {
   const page = await openPage('/login');
   await createVault(page);
+  await useOnlyRelay(page, relay);
   await seedAccount(page);
   await page.setViewportSize({ width, height: 900 });
   await page.goto(page.url().replace(/#.*$/, '#/profile'));
@@ -91,6 +107,8 @@ test('an empty banner is neutral and follows the theme, not brand orange (#301)'
   openPage,
 }) => {
   const page = await openProfile(openPage, 1100);
+  // The profile was asked of the empty relay, so the banner below is empty because the account's is.
+  await expect.poll(() => relay.requestedKinds.some((kinds) => kinds.includes(0))).toBe(true);
   await expect(page.locator('.profile-header__banner-image')).toHaveCount(0);
 
   const dark = await readBannerPaint(page, '.profile-header__banner', true);
