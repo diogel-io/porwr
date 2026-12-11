@@ -7,12 +7,13 @@ const mocks = vi.hoisted(() => ({
   listNip47PaymentHistory: vi.fn(),
   importNip47Connection: vi.fn(),
   getNip47Info: vi.fn(),
+  getNip47Balance: vi.fn(),
   connect: vi.fn(),
   notify: vi.fn(),
 }));
 
 vi.mock('@/services/nip47-service', () => ({
-  getNip47Balance: vi.fn(),
+  getNip47Balance: mocks.getNip47Balance,
   getNip47Info: mocks.getNip47Info,
   importNip47Connection: mocks.importNip47Connection,
   listNip47Connections: mocks.listNip47Connections,
@@ -61,6 +62,11 @@ const ALICE = { id: 'a'.repeat(64), alias: 'alice', createdAt: '2026-01-01' };
 const BOB = { id: 'b'.repeat(64), alias: 'bob', createdAt: '2026-01-02' };
 
 import WalletConnectionsPage from '@/pages/dashboard/WalletConnectionsPage.vue';
+import {
+  COINOS_V2_CONNECTION_RETIRED,
+  WALLET_PROVIDERS,
+  type WalletConnectMode,
+} from '@/types/wallet-provider';
 
 const VALID_URI = `nostr+walletconnect://${'b'.repeat(64)}?relay=wss%3A%2F%2Frelay.example.com&secret=${'1'.repeat(64)}`;
 
@@ -380,5 +386,123 @@ describe('the wallets shown are the active account’s (#304)', () => {
     );
     expect(mocks.listNip47Connections).not.toHaveBeenCalled();
     expect(wrapper.find('[data-testid="connect-coinos"]').exists()).toBe(false);
+  });
+});
+
+describe('Coinos v3 on the wallet connections page (diogel-io/workspace#252)', () => {
+  const COINOS_V2_CONNECTION = {
+    id: 'coinos',
+    accountPubkey: ALICE.id,
+    label: 'Coinos',
+    walletServicePubkey: WALLET_PROVIDERS.coinos.knownWalletService!.walletServicePubkey,
+    clientPubkey: 'c'.repeat(64),
+    relays: ['wss://relay.coinos.io'],
+    capabilities: ['pay_invoice', 'get_balance'],
+    createdAt: '2026-10-12T00:00:00.000Z',
+    updatedAt: '2026-10-12T00:00:00.000Z',
+    isActive: true,
+    hasClientSecret: true,
+  };
+
+  function setCoinosConnectMode(mode: WalletConnectMode): void {
+    (WALLET_PROVIDERS.coinos as { connectMode: WalletConnectMode }).connectMode = mode;
+  }
+
+  afterEach(() => {
+    setCoinosConnectMode('authorize');
+  });
+
+  it('opens the paste flow with Coinos instructions, and no wallet window, once Coinos is pasted (WC-16)', async () => {
+    setCoinosConnectMode('paste');
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="connect-coinos"]').trigger('click');
+    await flushPromises();
+
+    expect(mocks.connect).not.toHaveBeenCalled();
+    expect(wrapper.find('.expansion').attributes('data-open')).toBe('true');
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').text()).toBe(
+      'walletManagement.import.pasteFromProvider:Coinos',
+    );
+    expect(wrapper.find('[data-testid="paste-provider-coinos-note"]').text()).toBe(
+      'walletManagement.import.coinosAnswersNote',
+    );
+  });
+
+  it('says some wallets are pasted, rather than that nothing is pasted, once Coinos is pasted', async () => {
+    setCoinosConnectMode('paste');
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('.wallet-import-card__intro p').text()).toBe(
+      'walletManagement.import.captionWithPaste',
+    );
+  });
+
+  it('keeps the approval-window caption while every wallet opens a window', async () => {
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('.wallet-import-card__intro p').text()).toBe(
+      'walletManagement.import.caption',
+    );
+  });
+
+  it('drops the Coinos instructions when the paste flow opens for another wallet', async () => {
+    setCoinosConnectMode('paste');
+    mocks.connect.mockResolvedValue({ status: 'no-response' });
+    const wrapper = await mountPage();
+
+    await wrapper.find('[data-testid="connect-coinos"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="connect-alby-hub"]').trigger('click');
+    await flushPromises();
+
+    expect(mocks.connect).toHaveBeenCalledWith('alby-hub', ALICE.id, undefined);
+    expect(wrapper.find('.expansion').attributes('data-open')).toBe('true');
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="paste-provider-coinos-note"]').exists()).toBe(false);
+  });
+
+  it('still opens the Coinos approval window while Coinos serves v2', async () => {
+    mocks.connect.mockResolvedValue({ status: 'cancelled' });
+    const wrapper = await mountPage();
+
+    await wrapper.find('[data-testid="connect-coinos"]').trigger('click');
+    await flushPromises();
+
+    expect(mocks.connect).toHaveBeenCalledWith('coinos', ALICE.id, undefined);
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').exists()).toBe(false);
+  });
+
+  it('offers to paste a new connection when an old Coinos connection has stopped working (WC-18)', async () => {
+    mocks.listNip47Connections.mockResolvedValue([COINOS_V2_CONNECTION]);
+    mocks.getNip47Balance.mockRejectedValue(new Error(COINOS_V2_CONNECTION_RETIRED));
+    const wrapper = await mountPage();
+
+    const balanceButton = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'walletManagement.actions.balance');
+    await balanceButton!.trigger('click');
+    await flushPromises();
+
+    const call = mocks.notify.mock.calls.find(
+      ([options]) => (options as { message?: string }).message === COINOS_V2_CONNECTION_RETIRED,
+    );
+    expect(call).toBeDefined();
+    const options = call![0] as {
+      type: string;
+      actions: { label: string; handler: () => void }[];
+    };
+    expect(options.type).toBe('negative');
+    expect(options.actions[0]!.label).toBe('walletManagement.actions.pasteNewConnection');
+
+    options.actions[0]!.handler();
+    await flushPromises();
+    expect(wrapper.find('.expansion').attributes('data-open')).toBe('true');
+    expect(wrapper.find('[data-testid="paste-provider-instructions"]').text()).toBe(
+      'walletManagement.import.pasteFromProvider:Coinos',
+    );
   });
 });

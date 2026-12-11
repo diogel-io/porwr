@@ -10,6 +10,15 @@ export const WALLET_PROVIDER_IDS = ['alby-hub', 'coinos'] as const;
 
 export type WalletProviderId = (typeof WALLET_PROVIDER_IDS)[number];
 
+/**
+ * How the Wallet Management "Connect" action reaches a provider.
+ *
+ * - `authorize`: open the wallet's `/apps/new` approval page and wait for `nwc:success`.
+ * - `paste`: the wallet has no approval page Porwr can open, so the action opens the paste flow
+ *   with instructions instead (WC-16). Coinos v3 works this way (diogel-io/workspace#252).
+ */
+export type WalletConnectMode = 'authorize' | 'paste';
+
 export interface KnownWalletService {
   readonly walletServicePubkey: string;
   readonly relay: string;
@@ -22,12 +31,25 @@ export interface WalletProvider {
   readonly authorizationPath: string;
   /** Whether the user may point Porwr at their own instance, such as a self-hosted Alby Hub. */
   readonly allowsCustomOrigin: boolean;
+  readonly connectMode: WalletConnectMode;
   /**
    * A wallet service whose pubkey and relay are fixed and published. When the popup's message is
    * lost, Porwr can still prove the connection was approved by asking this service directly.
    */
   readonly knownWalletService?: KnownWalletService;
 }
+
+/** The relay Coinos serves NWC on, in v2 and in v3. */
+export const COINOS_RELAY = 'wss://relay.coinos.io';
+
+/**
+ * Coinos v2's single wallet service, which answers every v2 connection. Coinos v3 gives each
+ * connection its own service key instead, so there is nothing fixed to probe there.
+ */
+export const COINOS_V2_WALLET_SERVICE: KnownWalletService = {
+  walletServicePubkey: 'ba80990666ef0b6f4ba5059347beb13242921e54669e680064ca755256a1e3a6',
+  relay: COINOS_RELAY,
+};
 
 export const WALLET_PROVIDERS: Readonly<Record<WalletProviderId, WalletProvider>> = {
   'alby-hub': {
@@ -36,6 +58,7 @@ export const WALLET_PROVIDERS: Readonly<Record<WalletProviderId, WalletProvider>
     defaultOrigin: 'https://my.albyhub.com',
     authorizationPath: '/apps/new',
     allowsCustomOrigin: true,
+    connectMode: 'authorize',
   },
   coinos: {
     id: 'coinos',
@@ -43,10 +66,9 @@ export const WALLET_PROVIDERS: Readonly<Record<WalletProviderId, WalletProvider>
     defaultOrigin: 'https://coinos.io',
     authorizationPath: '/apps/new',
     allowsCustomOrigin: false,
-    knownWalletService: {
-      walletServicePubkey: 'ba80990666ef0b6f4ba5059347beb13242921e54669e680064ca755256a1e3a6',
-      relay: 'wss://relay.coinos.io',
-    },
+    // Switches to `paste`, without `knownWalletService`, once coinos.io serves v3 (WC-16).
+    connectMode: 'authorize',
+    knownWalletService: COINOS_V2_WALLET_SERVICE,
   },
 };
 
@@ -149,3 +171,60 @@ export function resolveWalletProviderOrigin(
     return null;
   }
 }
+
+/** The public parts of a connection that say which wallet service it talks to. */
+export interface WalletServiceAddress {
+  readonly walletServicePubkey: string;
+  readonly relays: readonly string[];
+}
+
+function normalisedRelay(relay: string): string {
+  return relay.trim().toLowerCase().replace(/\/+$/, '');
+}
+
+/**
+ * Whether a connection talks to Coinos v2's shared wallet service.
+ */
+export function isCoinosV2Connection(connection: WalletServiceAddress): boolean {
+  return (
+    connection.walletServicePubkey.toLowerCase() === COINOS_V2_WALLET_SERVICE.walletServicePubkey
+  );
+}
+
+/**
+ * Whether a connection looks like a Coinos v3 one: it uses the Coinos relay, but not the v2 shared
+ * wallet service, because v3 gives each connection its own service key.
+ *
+ * This is a guess from public values: a v3 connection string carries no lud16 or other mark of
+ * Coinos, so another wallet on the Coinos relay matches too. That is why the message it selects
+ * says "if it's a Coinos wallet". It decides only how a wallet that did not answer is explained
+ * to the user (WC-17), never what Porwr sends or accepts.
+ */
+export function isCoinosV3Connection(connection: WalletServiceAddress): boolean {
+  return (
+    !isCoinosV2Connection(connection) &&
+    connection.relays.some((relay) => normalisedRelay(relay) === COINOS_RELAY)
+  );
+}
+
+/**
+ * Whether Coinos has moved to v3, so its v2 connections may have stopped working (WC-18).
+ */
+export function isCoinosV2Retired(): boolean {
+  return WALLET_PROVIDERS.coinos.connectMode === 'paste';
+}
+
+/**
+ * What the user is told when a Coinos v3 wallet does not answer (WC-17). Coinos v3 answers NWC
+ * requests from the user's own Coinos app, so a closed app is the usual reason. Shown only in
+ * Porwr's own pages: a website is never told which wallet the user has (porwr#370).
+ */
+export const COINOS_APP_NOT_ANSWERING =
+  "Your wallet didn't answer. If it's a Coinos wallet, Coinos answers only while its app is open, or with background mode turned on in Coinos. If you were paying, check your wallet before trying again.";
+
+/**
+ * What the user is told when a Coinos v2 connection does not answer after Coinos moved to v3
+ * (WC-18).
+ */
+export const COINOS_V2_CONNECTION_RETIRED =
+  'This Coinos connection may have stopped working after Coinos moved to its new version. Make a new connection in Coinos and paste it here. If you were paying, check Coinos before trying again.';
