@@ -195,7 +195,9 @@ export function isCoinosV2Connection(connection: WalletServiceAddress): boolean 
  * Whether a connection looks like a Coinos v3 one: it uses the Coinos relay, but not the v2 shared
  * wallet service, because v3 gives each connection its own service key.
  *
- * This is a guess from public values and decides only how a wallet that did not answer is explained
+ * This is a guess from public values: a v3 connection string carries no lud16 or other mark of
+ * Coinos, so another wallet on the Coinos relay matches too. That is why the message it selects
+ * says "if it's a Coinos wallet". It decides only how a wallet that did not answer is explained
  * to the user (WC-17), never what Porwr sends or accepts.
  */
 export function isCoinosV3Connection(connection: WalletServiceAddress): boolean {
@@ -218,7 +220,7 @@ export function isCoinosV2Retired(): boolean {
  * Porwr's own pages: a website is never told which wallet the user has (porwr#370).
  */
 export const COINOS_APP_NOT_ANSWERING =
-  "Coinos didn't answer. Coinos answers only while its app is open, or with background mode turned on in Coinos. If you were paying, check Coinos before trying again.";
+  "Your wallet didn't answer. If it's a Coinos wallet, Coinos answers only while its app is open, or with background mode turned on in Coinos. If you were paying, check your wallet before trying again.";
 
 /**
  * What the user is told when a Coinos v2 connection does not answer after Coinos moved to v3

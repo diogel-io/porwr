@@ -105,6 +105,8 @@ const activeBalanceToggleLabel = computed(() => {
 const importPanelVisible = computed(
   () => Boolean(accountPubkey.value) && (importPanelOpen.value || !hasConnections.value),
 );
+// Some wallets are connected by pasting rather than through an approval window (WC-16).
+const anyProviderPastes = providers.some((provider) => provider.connectMode === 'paste');
 const parsedInvoiceAmount = computed(() => parseBolt11Amount(paymentInvoice.value));
 const nwcUriError = computed<string>(() => {
   if (!nwcUri.value.trim()) {
@@ -195,6 +197,8 @@ function notifyError(error: unknown): void {
 
 /** Opens the paste flow, with instructions for `provider` when one is given (WC-16). */
 function openPasteFlow(provider: WalletProviderId | null): void {
+  // The reconnect action can be clicked from the payment dialog, which would cover the panel.
+  paymentDialogOpen.value = false;
   pasteProvider.value = provider;
   importPanelOpen.value = true;
   pasteOpen.value = true;
@@ -300,6 +304,8 @@ async function connectWallet(provider: WalletProviderId): Promise<void> {
     openPasteFlow(provider);
     return;
   }
+  // Instructions for a wallet clicked earlier would be wrong if this one falls back to pasting.
+  pasteProvider.value = null;
   const customOrigin =
     provider === 'alby-hub' && customHubOpen.value ? customHubOrigin.value : undefined;
   // Only the default Alby Cloud flow can fail because the Alby account has no Hub (workspace#149).
@@ -494,6 +500,11 @@ async function removeConnection(connection: Nip47ConnectionSummary): Promise<voi
  * Another account's wallets, balances and half-filled payment must not linger after a switch: a
  * payment dialog opened for one account's wallet would otherwise still be there for the next.
  */
+// Provider instructions belong to the paste flow that opened them; reset them once it closes.
+watch([importPanelOpen, pasteOpen], ([panelOpen, pasteIsOpen]) => {
+  if (!panelOpen || !pasteIsOpen) pasteProvider.value = null;
+});
+
 watch(accountPubkey, (next, previous) => {
   if (next === previous) return;
   connections.value = [];
@@ -555,7 +566,11 @@ onMounted(async () => {
           <div class="wallet-import-card__intro">
             <div class="text-h6">{{ $t('walletManagement.import.title') }}</div>
             <p class="text-body2 text-grey-7 q-mb-none">
-              {{ $t('walletManagement.import.caption') }}
+              {{
+                anyProviderPastes
+                  ? $t('walletManagement.import.captionWithPaste')
+                  : $t('walletManagement.import.caption')
+              }}
             </p>
           </div>
           <div class="wallet-import-card__form">
@@ -625,6 +640,13 @@ onMounted(async () => {
                       provider: WALLET_PROVIDERS[pasteProvider].name,
                     })
                   }}
+                </p>
+                <p
+                  v-if="pasteProvider === 'coinos'"
+                  class="text-body2 q-mb-none"
+                  data-testid="paste-provider-coinos-note"
+                >
+                  {{ $t('walletManagement.import.coinosAnswersNote') }}
                 </p>
                 <p class="text-body2 text-grey-7 q-mb-none">
                   {{ $t('walletManagement.import.pasteCaption') }}

@@ -424,6 +424,8 @@ export default {
       title: 'Connect a wallet',
       caption:
         'Choose your wallet and approve Porwr in the window that opens. Nothing to copy or paste. The connection key is created inside Porwr and stored in your encrypted vault; it is never shown to websites.',
+      captionWithPaste:
+        'Choose your wallet. Some wallets open a window where you approve Porwr; others give you a connection string to paste below. Either way the connection is stored in your encrypted vault and never shown to websites.',
       connectWith: 'Connect {provider}',
       albyAccountNote:
         'Connect Alby Hub opens Alby Cloud. An Alby account on its own has no wallet: if your Hub runs at home, for example on Umbrel, turn on "Use my own Alby Hub" and enter its address.',
@@ -435,7 +437,9 @@ export default {
         'This Hub is reached without encryption, so a device on your network could see the passwords you type into it. Use it only on a home network you trust.',
       pasteTitle: 'Paste a connection string instead',
       pasteFromProvider:
-        'In {provider}, make a new app connection, copy its nostr+walletconnect:// connection string and paste it below. {provider} answers payments only while its app is open, or with background mode turned on.',
+        'In {provider}, make a new app connection, copy its nostr+walletconnect:// connection string and paste it below.',
+      coinosAnswersNote:
+        'Coinos answers payments only while its app is open, or with background mode turned on in Coinos.',
       pasteCaption:
         'For any other Nostr Wallet Connect wallet, copy its nostr+walletconnect:// connection string and paste it here.',
       connectionLabel: 'Connection label',
