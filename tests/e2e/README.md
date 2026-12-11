@@ -53,6 +53,21 @@ Two consequences, both learned the hard way:
 - Never navigate again before the app has settled. Doing so leaves it in a half-decided state and was
   the single biggest source of flakiness while this suite was written.
 
+## Relays
+
+`TEST_ACCOUNT` (`fixtures/vault.ts`) is a well-known key, `'1'.repeat(64)`, so anyone can publish
+events for it, and someone has: since 2026-12-11 its public kind 0 has a banner. Left alone, Porwr
+reads profiles and lists from the public fallback relays, so a spec that asserts what the account has
+published is asserting whatever a stranger last wrote.
+
+A spec that depends on the account's relay data points `nostr:fallback-relays` at a local relay
+after `createVault` and before seeding the account:
+
+- `fixtures/empty-relay.ts`: answers at once and holds nothing, for "nothing published" states.
+  Needs nothing installed.
+- `fixtures/relays.ts`: `nak serve` relays a spec publishes to first, for specific content.
+- `fixtures/silent-relay.ts`: never answers, for the "couldn't load" states.
+
 ## Firefox
 
 ```bash
