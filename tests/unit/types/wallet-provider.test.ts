@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
+  COINOS_RELAY,
+  COINOS_V2_WALLET_SERVICE,
   WALLET_PROVIDERS,
   createWalletProviderId,
+  isCoinosV2Connection,
+  isCoinosV2Retired,
+  isCoinosV3Connection,
   isLocalNetworkHost,
   isUnencryptedWalletOrigin,
   resolveWalletProviderOrigin,
@@ -114,5 +119,49 @@ describe('isUnencryptedWalletOrigin', () => {
     expect(isUnencryptedWalletOrigin('http://umbrel.local:59000')).toBe(true);
     expect(isUnencryptedWalletOrigin('https://my.albyhub.com')).toBe(false);
     expect(isUnencryptedWalletOrigin('not a url')).toBe(false);
+  });
+});
+
+describe('Coinos v3 detection (diogel-io/workspace#252)', () => {
+  const v2Pubkey = COINOS_V2_WALLET_SERVICE.walletServicePubkey;
+
+  it('connects both wallets through their approval page until Coinos moves to v3', () => {
+    expect(WALLET_PROVIDERS['alby-hub'].connectMode).toBe('authorize');
+    expect(WALLET_PROVIDERS.coinos.connectMode).toBe('authorize');
+    expect(WALLET_PROVIDERS.coinos.knownWalletService).toEqual(COINOS_V2_WALLET_SERVICE);
+    expect(isCoinosV2Retired()).toBe(false);
+  });
+
+  it('recognises the Coinos v2 shared wallet service', () => {
+    expect(isCoinosV2Connection({ walletServicePubkey: v2Pubkey, relays: [COINOS_RELAY] })).toBe(
+      true,
+    );
+    expect(isCoinosV2Connection({ walletServicePubkey: v2Pubkey.toUpperCase(), relays: [] })).toBe(
+      true,
+    );
+    expect(isCoinosV2Connection({ walletServicePubkey: 'c'.repeat(64), relays: [] })).toBe(false);
+  });
+
+  it('treats a Coinos-relay connection with its own service key as Coinos v3', () => {
+    const relays = ['wss://relay.coinos.io/', 'wss://relay.damus.io', 'wss://nos.lol'];
+    expect(isCoinosV3Connection({ walletServicePubkey: 'c'.repeat(64), relays })).toBe(true);
+    expect(
+      isCoinosV3Connection({
+        walletServicePubkey: 'c'.repeat(64),
+        relays: ['WSS://Relay.Coinos.io'],
+      }),
+    ).toBe(true);
+  });
+
+  it('does not treat the v2 service, or a wallet off the Coinos relay, as Coinos v3', () => {
+    expect(isCoinosV3Connection({ walletServicePubkey: v2Pubkey, relays: [COINOS_RELAY] })).toBe(
+      false,
+    );
+    expect(
+      isCoinosV3Connection({
+        walletServicePubkey: 'c'.repeat(64),
+        relays: ['wss://relay.getalby.com/v1', 'wss://relay.coinos.io.example.com'],
+      }),
+    ).toBe(false);
   });
 });
