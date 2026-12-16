@@ -3,6 +3,21 @@ import * as nip19 from 'nostr-tools/nip19';
 import { expect, test } from './fixtures/extension';
 import { createVault, seedAccount, TEST_ACCOUNT } from './fixtures/vault';
 import { readBannerPaint } from './fixtures/banner';
+import { startEmptyRelay, useOnlyRelay, type EmptyRelay } from './fixtures/empty-relay';
+
+/**
+ * The only relay the panel reads, so the account's profile is empty by construction. The shared test
+ * key's public profile is anyone's to write, and since 2026-12-11 it has a banner.
+ */
+let relay: EmptyRelay;
+
+test.beforeEach(async () => {
+  relay = await startEmptyRelay();
+});
+
+test.afterEach(async () => {
+  await relay.close();
+});
 
 /**
  * The account npub on the panel's profile card (#303).
@@ -20,6 +35,7 @@ test.describe('the profile card npub', () => {
   }) => {
     const page = await openPage('/login');
     await createVault(page);
+    await useOnlyRelay(page, relay);
     await seedAccount(page);
     await page.goto(page.url().replace(/#.*$/, '#/sidebar'));
     await page.locator('.sidebar-root').waitFor({ state: 'visible', timeout: 20_000 });
@@ -72,8 +88,11 @@ test('the profile card shows a neutral placeholder for an empty banner (#301)', 
 }) => {
   const page = await openPage('/login');
   await createVault(page);
+  await useOnlyRelay(page, relay);
   await seedAccount(page);
   await page.goto(page.url().replace(/#.*$/, '#/sidebar'));
+  // The profile was asked of the empty relay, so the placeholder below is there because it is empty.
+  await expect.poll(() => relay.requestedKinds.some((kinds) => kinds.includes(0))).toBe(true);
   await page.locator('.banner-placeholder').waitFor({ state: 'visible', timeout: 20_000 });
 
   const dark = await readBannerPaint(page, '.banner-placeholder', true);
