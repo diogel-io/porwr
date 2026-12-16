@@ -1,0 +1,21 @@
+name: PR review bot
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  pull-requests_review: write
+
+jobs:
+  review:
+    uses: threenine/.github/.github/workflows/pr-review-bot.yml@main
+    secrets: inherit
+    with:
+      ollama_host: "http://localhost:11434"          # local Ollama reachable from the runner
+      model: "qwen4"
+      runner_labels: '["self-hosted","linux","ollama","org"]'
+      auto_approve: "true"                            # approve when review finds 0 critical / 0 important
+      # review_aspects: "all"  # default: code-reviewer silent-failure-hunter pr-test-analyzer
