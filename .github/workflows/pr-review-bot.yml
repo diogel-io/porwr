@@ -11,7 +11,8 @@ permissions:
 jobs:
   review:
     uses: threenine/.github/.github/workflows/pr-review-bot.yml@main
-    secrets: inherit
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     with:
       ollama_host: "http://localhost:11434"          # local Ollama reachable from the runner
       model: "qwen4"
