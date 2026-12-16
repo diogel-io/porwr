@@ -58,7 +58,10 @@ import {
   allowedWalletRelays,
   nip47Client,
   Nip47ResponseTimeoutError,
+  WalletNotAnsweringError,
 } from '../services/nip47-client';
+
+export { WalletNotAnsweringError };
 import {
   appendNip47PaymentHistory,
   listNip47PaymentHistory,
@@ -463,18 +466,6 @@ async function withNegotiatedEncryption(
   failedRefreshAt.delete(connection.id);
   await recordWalletInfo(accountPubkey, connection.id, info);
   return { ...connection, capabilities: info.capabilities, encryption: info.encryption };
-}
-
-/**
- * A wallet that did not answer, explained in terms of the wallet when Porwr can tell why (WC-17,
- * WC-18). It is still a `Nip47ResponseTimeoutError`, so a website is told only that the wallet did
- * not answer in time, and a payment is never reported to it as failed.
- */
-export class WalletNotAnsweringError extends Nip47ResponseTimeoutError {
-  constructor(message: string) {
-    super();
-    this.message = message;
-  }
 }
 
 /**

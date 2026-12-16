@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Nip47ResponseTimeoutError } from '@/../src-bex/services/nip47-client';
+import {
+  Nip47ResponseTimeoutError,
+  WalletNotAnsweringError,
+} from '@/../src-bex/services/nip47-client';
 import { COINOS_APP_NOT_ANSWERING } from '@/types/wallet-provider';
 import { LOCKED_BEFORE_PAYMENT } from '@/../src-bex/handlers/nip47';
 import {
@@ -543,7 +546,7 @@ describe('WebLN handlers', () => {
     // the user has (diogel-io/workspace#252, porwr#370).
     it('tells a site only that a Coinos wallet did not answer in time', async () => {
       vi.mocked(handleNip47PayInvoice).mockRejectedValue(
-        Object.assign(new Nip47ResponseTimeoutError(), { message: COINOS_APP_NOT_ANSWERING }),
+        new WalletNotAnsweringError(COINOS_APP_NOT_ANSWERING),
       );
 
       const failure = (await pay().catch((error: unknown) => error)) as Error;
