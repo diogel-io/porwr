@@ -1,87 +1,82 @@
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { useVault } from '@/composables/useVault';
-import { MIN_PASSWORD_LENGTH } from '@/types/accounts';
+import SidebarCreateVault from '@/components/sidebar/SidebarCreateVault.vue';
+import SidebarRestoreVault from '@/components/sidebar/SidebarRestoreVault.vue';
 
 defineOptions({ name: 'SidebarSetup' });
 
 const { t } = useI18n();
-const { password, confirmPassword, loading, loginError, handleCreate } = useVault();
 
 /**
- * S17: no vault yet. Explains what Porwr is and creates the vault, in one screen.
+ * S17: no vault yet. Offers the two ways in: a new vault (S19) or one restored from a backup (S20).
  *
  * Creation used to open a full tab, which the specification required until 2026-08-22 and which put
- * a browser window in the middle of first-run onboarding. It briefly became a second panel screen
- * behind a "Create vault" button, which traded the tab for a click in the flow that was reported as
- * clunky in the first place. It is two password fields; it fits the column, so it is simply here.
+ * a browser window in the middle of first-run onboarding. It then moved into this screen, as two
+ * password fields with no other action, because a click in front of the form was reported as
+ * clunky (#198). That assumed every install was a new user. Someone moving to a new machine with a
+ * backup had to create a throwaway vault and restore over it from the Keys page, so the choice is
+ * now asked first, at the cost of one click for a new user (#482).
  *
- * There is no navigation here and there must not be. `handleCreate` returns early on a panel route,
- * so the panel re-renders from vault state once the vault exists and lands on S16, the prompt to
- * add a key. Key creation and import stay full-tab: they involve seed phrases and their backup,
- * which a 320px ephemeral column is the wrong place to display.
+ * The steps are branches of this component, not routes, so the panel keeps its single route and
+ * the surface boundary holds. There is no navigation here and there must not be: the panel
+ * re-renders from vault state once a vault exists.
  */
-const tooShort = computed(
-  () => password.value.length > 0 && password.value.length < MIN_PASSWORD_LENGTH,
-);
-const mismatched = computed(
-  () => confirmPassword.value.length > 0 && confirmPassword.value !== password.value,
-);
-const submittable = computed(
-  () =>
-    password.value.length >= MIN_PASSWORD_LENGTH &&
-    confirmPassword.value === password.value &&
-    !loading.value,
-);
+type Step = 'choice' | 'new' | 'restore';
+
+const step = ref<Step>('choice');
+const root = ref<HTMLElement | null>(null);
+
+// Each step replaces the whole screen, so focus would otherwise be left on a button that no longer
+// exists. Moving it to the new heading tells a screen reader where it is.
+watch(step, async () => {
+  await nextTick();
+  root.value?.querySelector<HTMLElement>('[data-step-heading]')?.focus();
+});
 </script>
 
 <template>
-  <section class="sidebar-setup" :aria-label="t('sidebar.setup.ariaLabel')">
+  <section ref="root" class="sidebar-setup" :aria-label="t('sidebar.setup.ariaLabel')">
     <q-icon class="sidebar-setup__icon" color="grey-5" name="lock_open" size="2.5em" />
-    <h2 class="sidebar-setup__title">{{ t('sidebar.setup.title') }}</h2>
-    <p class="sidebar-setup__body">{{ t('sidebar.setup.body') }}</p>
-    <p class="sidebar-setup__warning">{{ t('sidebar.createVault.warning') }}</p>
 
-    <q-input
-      v-model="password"
-      class="sidebar-setup__field"
-      dense
-      filled
-      :error="tooShort"
-      :error-message="t('sidebar.createVault.minimum', { min: MIN_PASSWORD_LENGTH })"
-      :label="t('sidebar.createVault.password')"
-      type="password"
-    />
-    <q-input
-      v-model="confirmPassword"
-      class="sidebar-setup__field"
-      dense
-      filled
-      :error="mismatched"
-      :error-message="t('sidebar.createVault.mismatch')"
-      :label="t('sidebar.createVault.confirmPassword')"
-      type="password"
-      @keyup.enter="submittable && handleCreate()"
-    />
+    <template v-if="step === 'choice'">
+      <h2 class="sidebar-setup__title" tabindex="-1" data-step-heading>
+        {{ t('sidebar.setup.title') }}
+      </h2>
+      <p class="sidebar-setup__body">{{ t('sidebar.setup.body') }}</p>
 
-    <div v-if="loginError" class="sidebar-setup__error">{{ loginError }}</div>
+      <div class="sidebar-setup__actions sidebar-setup__choices">
+        <q-btn
+          no-caps
+          class="diogel-btn-primary"
+          data-testid="sidebar-setup-new"
+          :label="t('sidebar.setup.new')"
+          :aria-label="t('sidebar.setup.newAriaLabel')"
+          @click="step = 'new'"
+        />
+        <q-btn
+          no-caps
+          outline
+          data-testid="sidebar-setup-restore"
+          :label="t('sidebar.setup.restore')"
+          :aria-label="t('sidebar.setup.restoreAriaLabel')"
+          @click="step = 'restore'"
+        />
+      </div>
+    </template>
 
-    <div class="sidebar-setup__actions">
-      <q-btn
-        no-caps
-        class="diogel-btn-primary"
-        :label="t('sidebar.setup.action')"
-        :disable="!submittable"
-        :loading="loading"
-        @click="handleCreate"
-      />
-    </div>
+    <SidebarCreateVault v-else-if="step === 'new'" @back="step = 'choice'" />
+
+    <SidebarRestoreVault v-else @back="step = 'choice'" />
   </section>
 </template>
 
 <style scoped>
+/*
+ * The two step components share this screen's look, so its classes reach into them. They are only
+ * ever rendered here.
+ */
 .sidebar-setup {
   display: flex;
   flex-direction: column;
@@ -89,35 +84,50 @@ const submittable = computed(
   padding: 16px 12px;
 }
 
-.sidebar-setup__title {
+.sidebar-setup :deep(.sidebar-setup__title) {
   margin: 0;
   font-size: 1.05rem;
   font-weight: 600;
 }
 
-.sidebar-setup__body {
+.sidebar-setup :deep(.sidebar-setup__title:focus) {
+  outline: none;
+}
+
+.sidebar-setup :deep(.sidebar-setup__title:focus-visible) {
+  outline: 2px solid var(--q-primary);
+  outline-offset: 2px;
+}
+
+.sidebar-setup :deep(.sidebar-setup__body) {
   margin: 0;
   font-size: 0.85rem;
   opacity: 0.75;
 }
 
-.sidebar-setup__field {
+.sidebar-setup :deep(.sidebar-setup__field) {
   width: 100%;
 }
 
-.sidebar-setup__error {
+.sidebar-setup :deep(.sidebar-setup__error) {
   font-size: 0.85rem;
   color: var(--q-negative);
 }
 
-.sidebar-setup__actions {
+.sidebar-setup :deep(.sidebar-setup__actions) {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
 }
 
+/* The two choices are equal, so neither sits at the trailing edge as a form's submit would. */
+.sidebar-setup .sidebar-setup__choices {
+  justify-content: center;
+}
+
 /* NFR-7: a target small enough to miss is a target that fails the requirement. */
-.sidebar-setup__actions .q-btn {
+.sidebar-setup :deep(.sidebar-setup__actions .q-btn) {
   min-height: 36px;
 }
 </style>

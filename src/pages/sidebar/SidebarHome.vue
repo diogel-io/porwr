@@ -171,9 +171,8 @@ onMounted(async () => {
   <q-page ref="page" class="sidebar-home">
     <!-- Nothing else is reachable without a vault, so this precedes even the unlock view (#158). -->
     <!--
-      S17. One screen: what Porwr is, and the form that creates the vault. It was briefly two,
-      behind a "Create vault" button, which traded a browser tab for a click in the flow that was
-      reported as clunky to begin with (#198).
+      S17. The choice of a new vault (S19) or one restored from a backup (S20), each a step inside
+      SidebarSetup rather than a route (#198, #482).
     -->
     <!--
       A remote signer waiting for the user to authorise Porwr (#138). It belongs to a request already

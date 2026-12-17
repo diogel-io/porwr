@@ -936,15 +936,34 @@ export default {
     setup: {
       ariaLabel: 'Set up Porwr',
       title: 'Set up Porwr',
-      body: 'Create your encrypted vault to start signing Nostr events from this panel.',
-      action: 'Create vault',
+      body: 'Create a new encrypted vault, or restore one from a backup.',
+      new: 'New',
+      // The visible labels are terse on their own, so assistive technology reads the whole choice.
+      // Each begins with or contains its visible label, so voice control still finds it.
+      newAriaLabel: 'Create a new vault',
+      restore: 'Restore',
+      restoreAriaLabel: 'Restore a vault from a backup',
+      back: 'Back',
     },
     createVault: {
+      title: 'Create your vault',
+      action: 'Create vault',
       warning: 'This password encrypts your keys. Porwr cannot recover it for you.',
       password: 'Password',
       confirmPassword: 'Confirm password',
       minimum: 'Minimum {min} characters',
       mismatch: 'Passwords must match',
+    },
+    // The Keys page's restore strings are reused for the file, the password and the reasons it
+    // failed. Its "Your current vault has not been changed" is not: here there is no current vault.
+    restoreVault: {
+      title: 'Restore your vault',
+      body: 'Choose a vault backup made by Porwr and enter the password that backup was made with.',
+      action: 'Restore',
+      showPassword: 'Show password',
+      hidePassword: 'Hide password',
+      nothingCreated: 'No vault was created.',
+      success: "Your vault was restored. Unlock it with the backup's password.",
     },
     accountSwitcher: {
       ariaLabel: 'Signing identity for new sites',

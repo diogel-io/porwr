@@ -2,7 +2,10 @@ import { exportVault, importVault } from '@/services/vault-service';
 import { saveVaultBackup, type VaultBackupSaveResult } from '@/services/vault-backup-download';
 import { ErrorCode } from '@/types/error-codes.d';
 
-/** Why a vault import did not happen. Each one leaves the current vault untouched. */
+/**
+ * Why a vault import did not happen. Each one leaves the current vault untouched, and with no vault
+ * yet, as on the panel's first-run restore (#482), creates none.
+ */
 export type VaultImportFailure = 'invalidFile' | 'wrongPassword' | 'failed';
 
 export type VaultImportResult =
