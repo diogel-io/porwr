@@ -138,6 +138,18 @@ export class Nip47ResponseTimeoutError extends Error {
   }
 }
 
+/**
+ * A wallet that did not answer, explained in terms of the wallet when Porwr can tell why (WC-17,
+ * WC-18). It is still a `Nip47ResponseTimeoutError`, so a website is told only that the wallet did
+ * not answer in time, and a payment is never reported to it as failed.
+ */
+export class WalletNotAnsweringError extends Nip47ResponseTimeoutError {
+  constructor(message: string) {
+    super();
+    this.message = message;
+  }
+}
+
 export interface Nip47SendOptions {
   /**
    * Called immediately before the request is published. Throwing stops it: nothing is sent and the

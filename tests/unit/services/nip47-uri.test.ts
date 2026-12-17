@@ -18,6 +18,25 @@ describe('parseNwcUri', () => {
     expect(parsed.lud16).toBe('wallet@example.com');
   });
 
+  it('parses a Coinos v3 connection string with several relays (diogel-io/workspace#252)', () => {
+    const walletPubkey = getPublicKey(generateSecretKey());
+    const clientSecret = bytesToHex(generateSecretKey());
+    const relays = ['wss://relay.coinos.io', 'wss://relay.damus.io', 'wss://nos.lol']
+      .map((relay) => `relay=${encodeURIComponent(relay)}`)
+      .join('&');
+
+    const parsed = parseNwcUri(
+      `nostr+walletconnect://${walletPubkey}?${relays}&secret=${clientSecret}`,
+    );
+
+    expect(parsed.walletServicePubkey).toBe(walletPubkey);
+    expect(parsed.relays).toEqual([
+      'wss://relay.coinos.io/',
+      'wss://relay.damus.io/',
+      'wss://nos.lol/',
+    ]);
+  });
+
   it('rejects missing relay parameters', () => {
     const walletPubkey = getPublicKey(generateSecretKey());
     const clientSecret = bytesToHex(generateSecretKey());

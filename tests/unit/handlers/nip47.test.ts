@@ -23,7 +23,18 @@ import {
   __resetHeldPaymentHistoryForTests,
 } from '@/../src-bex/handlers/nip47';
 import { getVaultData, isVaultUnlocked, updateVaultData } from '@/../src-bex/vault';
-import { NIP47_NO_ALLOWED_RELAYS, nip47Client } from '@/../src-bex/services/nip47-client';
+import {
+  NIP47_NO_ALLOWED_RELAYS,
+  Nip47ResponseTimeoutError,
+  nip47Client,
+} from '@/../src-bex/services/nip47-client';
+import {
+  COINOS_APP_NOT_ANSWERING,
+  COINOS_V2_CONNECTION_RETIRED,
+  COINOS_V2_WALLET_SERVICE,
+  WALLET_PROVIDERS,
+  type WalletConnectMode,
+} from '@/types/wallet-provider';
 import { parseNwcUri, buildNip47ConnectionId } from '@/services/nip47-uri';
 import { listNip47PaymentHistory } from '@/../src-bex/services/nip47-payment-history-store';
 import type { StoredKey, VaultData } from '@/types/bridge';
@@ -1957,5 +1968,121 @@ describe('a payment and the vault locking (porwr#368)', () => {
     await expect(handleNip47PayInvoice(PAY)).rejects.toThrow(
       'PAYMENT_FAILED: insufficient balance',
     );
+  });
+});
+
+describe('Coinos v3 (diogel-io/workspace#252)', () => {
+  const COINOS_V3_PUBKEY = 'c'.repeat(64);
+
+  function setCoinosConnectMode(mode: WalletConnectMode): void {
+    (WALLET_PROVIDERS.coinos as { connectMode: WalletConnectMode }).connectMode = mode;
+  }
+
+  function mockVault(connection: Nip47Connection): void {
+    vi.mocked(getVaultData).mockResolvedValue({
+      success: true,
+      vaultData: { accounts: [MAIN_ACCOUNT], nip47Connections: [connection] },
+    });
+  }
+
+  const coinosV3 = (): Nip47Connection =>
+    buildConnection({
+      walletServicePubkey: COINOS_V3_PUBKEY,
+      relays: ['wss://relay.coinos.io', 'wss://relay.damus.io', 'wss://nos.lol'],
+    });
+  const coinosV2 = (): Nip47Connection =>
+    buildConnection({
+      walletServicePubkey: COINOS_V2_WALLET_SERVICE.walletServicePubkey,
+      relays: ['wss://relay.coinos.io'],
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(updateVaultData).mockResolvedValue({ success: true });
+    globalThis.crypto.randomUUID = vi.fn(
+      () => 'history-entry-id',
+    ) as () => `${string}-${string}-${string}-${string}-${string}`;
+  });
+
+  afterEach(() => {
+    setCoinosConnectMode('authorize');
+  });
+
+  it('refuses to start a Coinos authorization once Coinos is connected by pasting (WC-16)', async () => {
+    mockVault(buildConnection());
+    setCoinosConnectMode('paste');
+
+    await expect(
+      handleNip47AuthorizationBegin({ accountPubkey: ACCOUNT, provider: 'coinos' }),
+    ).rejects.toThrow('Coinos is connected by pasting a connection string');
+    await expect(
+      handleNip47AuthorizationOpen({
+        accountPubkey: ACCOUNT,
+        provider: 'coinos',
+        requestId: 'request-1',
+      }),
+    ).rejects.toThrow('Coinos is connected by pasting a connection string');
+    expect(savePendingNip47Authorization).not.toHaveBeenCalled();
+  });
+
+  it('explains a balance request a Coinos v3 wallet did not answer (WC-17)', async () => {
+    mockVault(coinosV3());
+    vi.mocked(nip47Client.getBalance).mockRejectedValue(new Nip47ResponseTimeoutError());
+
+    await expect(
+      handleNip47GetBalance({ accountPubkey: ACCOUNT, connectionId: 'wallet-a' }),
+    ).rejects.toThrow(COINOS_APP_NOT_ANSWERING);
+  });
+
+  it('explains an unanswered Coinos v3 payment, records it, and keeps it a timeout (WC-17)', async () => {
+    mockVault(coinosV3());
+    vi.mocked(nip47Client.payInvoice).mockRejectedValue(new Nip47ResponseTimeoutError());
+
+    const error: unknown = await handleNip47PayInvoice({
+      accountPubkey: ACCOUNT,
+      connectionId: 'wallet-a',
+      invoice: INVOICE,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(Nip47ResponseTimeoutError);
+    expect((error as Error).message).toBe(COINOS_APP_NOT_ANSWERING);
+    const savedVaultData = vi.mocked(updateVaultData).mock.calls[0]?.[0] as VaultData;
+    expect(savedVaultData.nip47PaymentHistory?.[0]).toMatchObject({
+      status: 'failed',
+      error: COINOS_APP_NOT_ANSWERING,
+    });
+  });
+
+  it('leaves a Coinos v2 timeout alone while Coinos still serves v2', async () => {
+    mockVault(coinosV2());
+    vi.mocked(nip47Client.getBalance).mockRejectedValue(new Nip47ResponseTimeoutError());
+
+    await expect(
+      handleNip47GetBalance({ accountPubkey: ACCOUNT, connectionId: 'wallet-a' }),
+    ).rejects.toThrow('Timed out waiting for NIP-47 wallet response');
+  });
+
+  it('suggests reconnecting a Coinos v2 connection that stops answering after the switch (WC-18)', async () => {
+    mockVault(coinosV2());
+    setCoinosConnectMode('paste');
+    vi.mocked(nip47Client.payInvoice).mockRejectedValue(new Nip47ResponseTimeoutError());
+
+    await expect(
+      handleNip47PayInvoice({ accountPubkey: ACCOUNT, connectionId: 'wallet-a', invoice: INVOICE }),
+    ).rejects.toThrow(COINOS_V2_CONNECTION_RETIRED);
+  });
+
+  it('leaves other wallets and other errors alone', async () => {
+    mockVault(buildConnection());
+    vi.mocked(nip47Client.getBalance).mockRejectedValue(new Nip47ResponseTimeoutError());
+    await expect(
+      handleNip47GetBalance({ accountPubkey: ACCOUNT, connectionId: 'wallet-a' }),
+    ).rejects.toThrow('Timed out waiting for NIP-47 wallet response');
+
+    mockVault(coinosV3());
+    vi.mocked(nip47Client.getBalance).mockRejectedValue(new Error('QUOTA_EXCEEDED: over budget'));
+    await expect(
+      handleNip47GetBalance({ accountPubkey: ACCOUNT, connectionId: 'wallet-a' }),
+    ).rejects.toThrow('QUOTA_EXCEEDED: over budget');
   });
 });
