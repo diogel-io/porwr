@@ -7,7 +7,7 @@ How to get a change in front of your eyes, and what the tooling does not do for 
 Use the pinned version:
 
 ```bash
-nvm use          # v24.19.0, from .nvmrc
+nvm use          # v24.22.1, from .nvmrc
 ```
 
 That is the whole answer, and the rest of this section is only for when something has gone wrong
