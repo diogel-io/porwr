@@ -192,7 +192,6 @@ onMounted(async () => {
           <q-item>
             <q-item-section>
               <q-item-label>{{ t('profile.blossomServer') }}</q-item-label>
-              <q-item-label caption>{{ t('profile.blossomServerCaption') }}</q-item-label>
               <div class="row q-col-gutter-sm items-start q-mt-sm">
                 <div class="col-grow">
                   <q-input
