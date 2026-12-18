@@ -380,7 +380,11 @@ export async function dispatchMessage<K extends BridgeAction>(
           code: ErrorCode.GEN_INVALID_INPUT,
         } as unknown as BridgeResponsePayload<K>;
       }
-      const result = await handleVaultImport({ encryptedData, password }, origin);
+      const result = await handleVaultImport(
+        // Only a literal `true` replaces a vault, so a missing or malformed flag never does (#485).
+        { encryptedData, password, replaceExisting: importPayload.replaceExisting === true },
+        origin,
+      );
       if (result.success) {
         return { success: true } as BridgeResponsePayload<K>;
       }

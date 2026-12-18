@@ -171,3 +171,66 @@ test.describe('restoring a vault from the panel (#482)', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 });
+
+/**
+ * A vault made in another tab while the panel still shows set-up (#485).
+ *
+ * The panel last read "no vault", so it still offers New and Restore. Neither may write over the
+ * vault that is now there: the background refuses, and the panel moves on to unlocking it.
+ */
+test.describe('a vault made behind an open panel (#485)', () => {
+  const FIRST_PASSWORD = 'first-vault-password';
+
+  /** Creates and locks a vault in a tab of its own, the way a second window would. */
+  async function createVaultElsewhere(openPage: (hash: string) => Promise<Page>): Promise<void> {
+    const tab = await openPage('/login');
+    await createVault(tab, FIRST_PASSWORD);
+    await lockVault(tab);
+    await tab.close();
+  }
+
+  test('New is refused and the panel asks to unlock the vault that is there', async ({
+    openPage,
+    background,
+  }) => {
+    const panel = await openPage('/sidebar');
+    await expect(panel.locator('.sidebar-setup')).toBeVisible();
+    await createVaultElsewhere(openPage);
+    const [first] = await storedVaults(background);
+    expect(first).toBeTruthy();
+
+    // The panel still shows set-up: it has not looked again.
+    await panel.getByRole('button', { name: 'Create a new vault' }).click();
+    await panel.getByLabel('Password', { exact: true }).fill(VAULT_PASSWORD);
+    await panel.getByLabel('Confirm password', { exact: true }).fill(VAULT_PASSWORD);
+    await panel.getByRole('button', { name: 'Create vault', exact: true }).click();
+
+    await expect(
+      panel.getByText('A vault is already set up here, so nothing was changed.'),
+    ).toBeVisible();
+    await expect(panel.locator('.sidebar-unlock')).toBeVisible({ timeout: 20_000 });
+    expect(await storedVaults(background)).toEqual([first]);
+
+    // The vault that was there still opens with its own password.
+    await panel.getByLabel('Password', { exact: true }).fill(FIRST_PASSWORD);
+    await panel.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(panel.locator('.sidebar-unlock')).toHaveCount(0, { timeout: 15_000 });
+  });
+
+  test('Restore is refused and the backup does not replace the vault that is there', async ({
+    openPage,
+    background,
+  }) => {
+    const backup = await backupThenForget(openPage, background);
+    const panel = await openPage('/sidebar');
+    await chooseRestore(panel);
+    await createVaultElsewhere(openPage);
+    const [first] = await storedVaults(background);
+
+    await restoreBackup(panel, backup, VAULT_PASSWORD);
+
+    await expect(panel.locator('.sidebar-unlock')).toBeVisible({ timeout: 20_000 });
+    await expect(panel.getByText('Your vault was restored.')).toHaveCount(0);
+    expect(await storedVaults(background)).toEqual([first]);
+  });
+});

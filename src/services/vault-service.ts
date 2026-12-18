@@ -108,20 +108,35 @@ export async function getVaultView(): Promise<VaultView> {
   return response;
 }
 
-export async function hasVault() {
+/**
+ * Whether there is a vault: `present`, `absent`, or `unknown` when the database could not be read
+ * or did not answer in time. Unknown is never reported as absent, because a surface that thinks
+ * there is no vault offers to create or restore one (#485).
+ */
+export type VaultPresence = 'present' | 'absent' | 'unknown';
+
+/** How long the vault read may take before its answer counts as unknown. */
+const VAULT_READ_TIMEOUT_MS = 2000;
+
+export async function getVaultPresence(): Promise<VaultPresence> {
   logService.log(LogLevel.DEBUG, '[VaultService] Checking if vault exists via direct DB access');
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const vault = await Promise.race([
       db.vaults.get('master'),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Database timeout')), 2000)),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Database timeout')), VAULT_READ_TIMEOUT_MS);
+      }),
     ]);
-    logService.log(LogLevel.DEBUG, '[VaultService] hasVault result', { exists: !!vault });
-    return !!vault;
+    logService.log(LogLevel.DEBUG, '[VaultService] Vault presence', { exists: !!vault });
+    return vault ? 'present' : 'absent';
   } catch (error: unknown) {
     logService.log(LogLevel.ERROR, '[VaultService] Failed to check if vault exists', {
       error: error instanceof Error ? error.message : String(error),
     });
-    return false;
+    return 'unknown';
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -157,13 +172,21 @@ export async function exportVault(): Promise<{
   }
 }
 
-/** Replaces the vault with a backup. The background checks `password` opens it first (#313). */
+/**
+ * Restores the vault from a backup. The background checks `password` opens it first (#313), and
+ * writes over a vault that is already there only with `replaceExisting` (#485).
+ */
 export async function importVault(
   encryptedData: string,
   password: string,
+  replaceExisting = false,
 ): Promise<{ success: boolean; error?: string; code?: string }> {
   try {
-    const data = await sendBexMessage('vault.import', { encryptedData, password });
+    const data = await sendBexMessage('vault.import', {
+      encryptedData,
+      password,
+      ...(replaceExisting ? { replaceExisting: true } : {}),
+    });
     return (
       (data as { success: boolean; error?: string; code?: string }) || {
         success: false,

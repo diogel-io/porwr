@@ -5,6 +5,7 @@ import { computed, nextTick, ref } from 'vue';
 const testState = vi.hoisted(() => ({
   handleLock: vi.fn(async () => undefined),
   isUnlocked: true,
+  vaultStatusUnknown: false,
   pendingCount: 0,
 }));
 
@@ -27,6 +28,9 @@ vi.mock('@/stores/vault-store', () => ({
   default: () => ({
     get isUnlocked() {
       return testState.isUnlocked;
+    },
+    get vaultStatusUnknown() {
+      return testState.vaultStatusUnknown;
     },
   }),
 }));
@@ -63,7 +67,28 @@ describe('SidebarLayout header', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     testState.isUnlocked = true;
+    testState.vaultStatusUnknown = false;
     pendingCount.value = 0;
+  });
+
+  // #485: while the vault cannot be read, the panel shows S21 and offers nowhere else to go.
+  describe('while whether a vault exists could not be read', () => {
+    it('hides the footer and the account switcher, but keeps lock', async () => {
+      testState.vaultStatusUnknown = true;
+
+      const wrapper = await mountLayout();
+
+      expect(wrapper.find('sidebar-footer-links-stub').exists()).toBe(false);
+      expect(wrapper.find('.account-switcher-stub').exists()).toBe(false);
+      expect(wrapper.find('.sidebar-header__lock').exists()).toBe(true);
+    });
+
+    it('shows them again once the vault is known to be open', async () => {
+      const wrapper = await mountLayout();
+
+      expect(wrapper.find('sidebar-footer-links-stub').exists()).toBe(true);
+      expect(wrapper.find('.account-switcher-stub').exists()).toBe(true);
+    });
   });
 
   describe('lock action', () => {

@@ -167,7 +167,10 @@ describe('RestoreVaultPage (#313, #392)', () => {
     await confirmButton(wrapper).trigger('click');
     await flushPromises();
 
-    expect(testState.importVaultFromFile).toHaveBeenCalledWith(backup, 'wrong');
+    // This page is where a vault is replaced on purpose, so it alone asks for that (#485).
+    expect(testState.importVaultFromFile).toHaveBeenCalledWith(backup, 'wrong', {
+      replaceExisting: true,
+    });
     const error = wrapper.get('[data-testid="vault-restore-error"]').text();
     expect(error).toContain('keyManagement.vaultRestore.errors.wrongPassword');
     expect(error).toContain('keyManagement.vaultRestore.unchanged');

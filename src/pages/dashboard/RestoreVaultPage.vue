@@ -34,7 +34,10 @@ async function onRestore(): Promise<void> {
 
   restoring.value = true;
   failure.value = null;
-  const result = await importVaultFromFile(backupFile.value, password.value);
+  // This page is where a vault is replaced on purpose, after its warning, so it alone asks for it.
+  const result = await importVaultFromFile(backupFile.value, password.value, {
+    replaceExisting: true,
+  });
   password.value = '';
   restoring.value = false;
 

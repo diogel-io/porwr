@@ -4,14 +4,14 @@ import useVaultStore from '@/stores/vault-store';
 
 const {
   mockCreateVault,
-  mockHasVault,
+  mockGetVaultPresence,
   mockLockVault,
   mockUnlockVault,
   mockStorageGet,
   mockOnChanged,
 } = vi.hoisted(() => ({
   mockCreateVault: vi.fn(),
-  mockHasVault: vi.fn(),
+  mockGetVaultPresence: vi.fn(),
   mockLockVault: vi.fn(),
   mockUnlockVault: vi.fn(),
   mockStorageGet: vi.fn(),
@@ -20,7 +20,7 @@ const {
 
 vi.mock('@/services/vault-service', () => ({
   createVault: mockCreateVault,
-  hasVault: mockHasVault,
+  getVaultPresence: mockGetVaultPresence,
   lockVault: mockLockVault,
   unlockVault: mockUnlockVault,
 }));
@@ -42,11 +42,12 @@ describe('vault-store', () => {
     expect(store.vaultExists).toBe(false);
     expect(store.isLoading).toBe(false);
     expect(store.lastLockReason).toBeNull();
+    expect(store.vaultStatusUnknown).toBe(false);
   });
 
   describe('checkVaultStatus', () => {
     it('reflects vault existence and unlocked state from the background', async () => {
-      mockHasVault.mockResolvedValue(true);
+      mockGetVaultPresence.mockResolvedValue('present');
       mockStorageGet.mockResolvedValue(true);
 
       const store = useVaultStore();
@@ -57,15 +58,68 @@ describe('vault-store', () => {
       expect(mockStorageGet).toHaveBeenCalledWith('VAULT_UNLOCKED', 'session');
     });
 
-    it('leaves state unchanged and logs when the check fails', async () => {
-      mockHasVault.mockRejectedValue(new Error('db unavailable'));
+    it('reports no vault only when the read found none', async () => {
+      mockGetVaultPresence.mockResolvedValue('absent');
       mockStorageGet.mockResolvedValue(false);
 
       const store = useVaultStore();
-      await expect(store.checkVaultStatus()).resolves.toBeUndefined();
+      store.vaultExists = true;
+      await store.checkVaultStatus();
 
       expect(store.vaultExists).toBe(false);
+      expect(store.vaultStatusUnknown).toBe(false);
+    });
+
+    // #485: a failed read was taken to mean "no vault", which offered set-up over an existing one.
+    it('marks the status unknown and keeps what it knew when the vault cannot be read', async () => {
+      mockGetVaultPresence.mockResolvedValue('unknown');
+      mockStorageGet.mockResolvedValue(false);
+
+      const store = useVaultStore();
+      store.vaultExists = true;
+      store.isUnlocked = true;
+      await store.checkVaultStatus();
+
+      expect(store.vaultStatusUnknown).toBe(true);
+      expect(store.vaultExists).toBe(true);
+      expect(store.isUnlocked).toBe(true);
+    });
+
+    it('never reports no vault from an unknown read on a fresh store', async () => {
+      mockGetVaultPresence.mockResolvedValue('unknown');
+      mockStorageGet.mockResolvedValue(false);
+
+      const store = useVaultStore();
+      await store.checkVaultStatus();
+
+      expect(store.vaultStatusUnknown).toBe(true);
+    });
+
+    it('marks the status unknown, and logs, when the check throws', async () => {
+      mockGetVaultPresence.mockResolvedValue('absent');
+      mockStorageGet.mockRejectedValue(new Error('storage down'));
+
+      const store = useVaultStore();
+      store.vaultExists = true;
+      await expect(store.checkVaultStatus()).resolves.toBeUndefined();
+
+      expect(store.vaultStatusUnknown).toBe(true);
+      expect(store.vaultExists).toBe(true);
       expect(store.isUnlocked).toBe(false);
+    });
+
+    it('clears the unknown status once a later read answers', async () => {
+      mockStorageGet.mockResolvedValue(false);
+      const store = useVaultStore();
+      mockGetVaultPresence.mockResolvedValueOnce('unknown');
+      await store.checkVaultStatus();
+      expect(store.vaultStatusUnknown).toBe(true);
+
+      mockGetVaultPresence.mockResolvedValueOnce('present');
+      await store.checkVaultStatus();
+
+      expect(store.vaultStatusUnknown).toBe(false);
+      expect(store.vaultExists).toBe(true);
     });
   });
 
@@ -135,6 +189,16 @@ describe('vault-store', () => {
       expect(store.vaultExists).toBe(true);
       expect(store.isUnlocked).toBe(true);
       expect(mockCreateVault).toHaveBeenCalledWith('pw');
+    });
+
+    it('clears an unknown status once a vault has been created', async () => {
+      mockCreateVault.mockResolvedValue({ success: true });
+      const store = useVaultStore();
+      store.vaultStatusUnknown = true;
+
+      await store.create('pw');
+
+      expect(store.vaultStatusUnknown).toBe(false);
     });
 
     it('returns the failure result without marking the vault as existing', async () => {

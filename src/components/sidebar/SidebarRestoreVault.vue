@@ -18,8 +18,10 @@ const emit = defineEmits<{ back: [] }>();
  * creates no vault, and success leaves a locked one, which the panel shows as S5, the unlock view.
  *
  * This screen warns less than the Keys page because there is nothing to replace. That only holds
- * while no vault exists, so the background is asked again immediately before the restore is sent.
- * If a vault has appeared meanwhile, nothing is imported and the panel re-renders to unlock it.
+ * while no vault exists, so the vault is checked again immediately before the restore is sent, and
+ * the restore is sent without permission to replace a vault. If one has appeared meanwhile, or the
+ * check cannot tell, nothing is imported: the background refuses to write over a vault, whatever
+ * this screen last read (#485), and the panel re-renders to unlock it or to say the check failed.
  *
  * There is no navigation here, as with S19: the panel re-renders from vault state.
  */
@@ -43,9 +45,16 @@ async function onRestore(): Promise<void> {
   failure.value = null;
   try {
     await vaultStore.checkVaultStatus();
-    if (vaultStore.vaultExists) return;
+    if (vaultStore.vaultStatusUnknown || vaultStore.vaultExists) return;
 
     const result = await importVaultFromFile(backupFile.value, password.value);
+    if (!result.success && result.reason === 'vaultExists') {
+      // A vault was written after the check above; the background kept it. Say so here, because
+      // the refresh below takes the panel on to unlocking it and this step goes with it.
+      $q.notify({ type: 'warning', message: t('vault.alreadyExists'), timeout: 8000 });
+      await vaultStore.checkVaultStatus();
+      return;
+    }
     if (!result.success) {
       failure.value = result.reason;
       return;

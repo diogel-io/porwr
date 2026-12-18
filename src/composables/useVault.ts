@@ -1,9 +1,10 @@
 import { ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
+import { useI18n } from 'vue-i18n';
 import useVaultStore from '@/stores/vault-store';
 import { MIN_PASSWORD_LENGTH } from '@/types/accounts';
-import { type ErrorCode, formatErrorForUser } from '@/types/error-codes.d';
+import { ErrorCode, formatErrorForUser } from '@/types/error-codes.d';
 
 type LoginContext = 'dashboard' | 'extension';
 type PostLoginRouteName = 'dashboard' | 'home';
@@ -34,6 +35,7 @@ export function useVault() {
   const router = useRouter();
   const route = useRoute();
   const $q = useQuasar();
+  const { t } = useI18n();
 
   const password = ref('');
   const confirmPassword = ref('');
@@ -88,6 +90,14 @@ export function useVault() {
        * `handleUnlock` still uses the login context, since an existing vault usually has some.
        */
       await router.push({ name: 'keys' });
+    } else if (result.errorCode === ErrorCode.VLT_ALREADY_EXISTS) {
+      // A vault was there after all, perhaps made in another tab since this one last looked. The
+      // background refused to write over it (#485), so the surface moves on to unlocking it.
+      loginError.value = '';
+      password.value = '';
+      confirmPassword.value = '';
+      $q.notify({ type: 'warning', message: t('vault.alreadyExists') });
+      await vaultStore.checkVaultStatus();
     } else {
       loginError.value = formatErrorForUser(result.error, result.errorCode as ErrorCode);
       $q.notify({

@@ -153,35 +153,80 @@ describe('vault-service (bridge messaging)', () => {
     });
     expect(result).toEqual({ success: true });
   });
+
+  it('importVault asks to replace a vault only when told to (#485)', async () => {
+    const send = vi.fn().mockResolvedValue({ data: { success: true } });
+    setBridge(send);
+
+    const { importVault } = await import('@/services/vault-service');
+    await importVault('v2:xyz', 'pw', true);
+
+    expect(send).toHaveBeenCalledWith({
+      event: 'vault.import',
+      to: 'background',
+      payload: { encryptedData: 'v2:xyz', password: 'pw', replaceExisting: true },
+    });
+  });
 });
 
-describe('vault-service hasVault (direct DB access)', () => {
+describe('vault-service getVaultPresence (direct DB access, #485)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('returns true when a master vault record exists', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('reports present when a master vault record exists', async () => {
     mockDbVaultsGet.mockResolvedValue({
       id: 'master',
       encryptedData: 'v2:abc',
       createdAt: '2026-01-01T00:00:00.000Z',
     });
 
-    const { hasVault } = await import('@/services/vault-service');
-    await expect(hasVault()).resolves.toBe(true);
+    const { getVaultPresence } = await import('@/services/vault-service');
+    await expect(getVaultPresence()).resolves.toBe('present');
+    expect(mockDbVaultsGet).toHaveBeenCalledWith('master');
   });
 
-  it('returns false when no master vault record exists', async () => {
+  it('reports absent when no master vault record exists', async () => {
     mockDbVaultsGet.mockResolvedValue(undefined);
 
-    const { hasVault } = await import('@/services/vault-service');
-    await expect(hasVault()).resolves.toBe(false);
+    const { getVaultPresence } = await import('@/services/vault-service');
+    await expect(getVaultPresence()).resolves.toBe('absent');
   });
 
-  it('returns false when the database read rejects', async () => {
+  it('reports unknown, not absent, when the database read rejects', async () => {
     mockDbVaultsGet.mockRejectedValue(new Error('db unavailable'));
 
-    const { hasVault } = await import('@/services/vault-service');
-    await expect(hasVault()).resolves.toBe(false);
+    const { getVaultPresence } = await import('@/services/vault-service');
+    await expect(getVaultPresence()).resolves.toBe('unknown');
+  });
+
+  it('reports unknown, not absent, when the database does not answer within 2 seconds', async () => {
+    vi.useFakeTimers();
+    mockDbVaultsGet.mockReturnValue(new Promise(() => undefined));
+
+    const { getVaultPresence } = await import('@/services/vault-service');
+    const presence = getVaultPresence();
+    await vi.advanceTimersByTimeAsync(1999);
+    let settled = false;
+    void presence.then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(presence).resolves.toBe('unknown');
+  });
+
+  it('leaves no timer behind once the database has answered', async () => {
+    vi.useFakeTimers();
+    mockDbVaultsGet.mockResolvedValue(undefined);
+
+    const { getVaultPresence } = await import('@/services/vault-service');
+    await getVaultPresence();
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

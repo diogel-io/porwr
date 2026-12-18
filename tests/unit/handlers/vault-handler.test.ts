@@ -161,8 +161,39 @@ describe('vault-handler', () => {
 
     const result = await handleVaultImport({ encryptedData: 'v2:xyz', password: 'pw' }, '');
 
-    expect(mockImportVault).toHaveBeenCalledWith('v2:xyz', 'pw');
+    expect(mockImportVault).toHaveBeenCalledWith('v2:xyz', 'pw', false);
     expect(result).toEqual({ success: true, data: undefined });
+  });
+
+  it('handleVaultImport asks to replace a vault only when told to (#485)', async () => {
+    const { handleVaultImport } = await import('@/../src-bex/handlers/vault-handler');
+    mockImportVault.mockResolvedValue({ success: true });
+
+    await handleVaultImport({ encryptedData: 'v2:xyz', password: 'pw', replaceExisting: true }, '');
+    expect(mockImportVault).toHaveBeenLastCalledWith('v2:xyz', 'pw', true);
+
+    await handleVaultImport(
+      { encryptedData: 'v2:xyz', password: 'pw', replaceExisting: 'yes' as never },
+      '',
+    );
+    expect(mockImportVault).toHaveBeenLastCalledWith('v2:xyz', 'pw', false);
+  });
+
+  it('handleVaultImport passes a refusal to replace a vault back with its code (#485)', async () => {
+    const { handleVaultImport } = await import('@/../src-bex/handlers/vault-handler');
+    mockImportVault.mockResolvedValue({
+      success: false,
+      error: 'A vault already exists',
+      errorCode: 'VLT_ALREADY_EXISTS',
+    });
+
+    await expect(
+      handleVaultImport({ encryptedData: 'v2:xyz', password: 'pw' }, ''),
+    ).resolves.toEqual({
+      success: false,
+      error: 'A vault already exists',
+      code: 'VLT_ALREADY_EXISTS',
+    });
   });
 
   it('handleVaultImport passes a refused import back with its code', async () => {

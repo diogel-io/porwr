@@ -31,7 +31,7 @@ vi.mock('@/services/storage-service', () => ({
 
 vi.mock('@/services/vault-service', () => ({
   createVault: vi.fn(),
-  hasVault: vi.fn(),
+  getVaultPresence: vi.fn(),
   lockVault: vi.fn(),
   unlockVault: vi.fn(),
 }));
