@@ -669,6 +669,7 @@ export default {
   },
   mediaManagement: {
     title: 'Media Management',
+    serverCardTitle: 'Blossom Media Server Configuration',
     dashboardCaption:
       'Choose the Blossom server this account uploads its profile images to. Porwr publishes it as your Blossom server list, so other Nostr apps use it too.',
     save: 'Save',

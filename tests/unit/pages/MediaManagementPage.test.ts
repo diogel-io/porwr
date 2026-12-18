@@ -499,6 +499,18 @@ describe('MediaManagementPage loading state (porwr#420)', () => {
   });
 });
 
+describe('MediaManagementPage card heading (porwr#490)', () => {
+  it('heads the card with its own string, not the field label', async () => {
+    const wrapper = await mountPage();
+
+    // The t mock returns the key, so a shared key would show the same text in both places.
+    expect(wrapper.find('h2').text()).toBe('mediaManagement.serverCardTitle');
+    const labels = wrapper.findAll('span').map((span) => span.text());
+    expect(labels).toContain('profile.blossomServer');
+    expect(labels).not.toContain('mediaManagement.serverCardTitle');
+  });
+});
+
 describe('MediaManagementPage gallery (porwr#483)', () => {
   const gallery = (wrapper: Wrapper) => wrapper.find('[data-testid="gallery-stub"]');
 

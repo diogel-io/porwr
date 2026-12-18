@@ -179,7 +179,7 @@ onMounted(async () => {
       <q-card-section v-if="activeStoredKey">
         <!-- The explanation sits behind an icon in the card's top-right corner (porwr#489). -->
         <div class="row items-center justify-between no-wrap q-mb-md">
-          <h2 class="text-subtitle1 q-my-none">{{ t('profile.blossomServer') }}</h2>
+          <h2 class="text-subtitle1 q-my-none">{{ t('mediaManagement.serverCardTitle') }}</h2>
           <card-notice
             tone="info"
             align="right"
