@@ -48,7 +48,7 @@ test('Media Management shows it could not load the list, and asks before Save', 
   });
   await expect(card.getByTestId('blossom-server-not-published')).toHaveCount(0);
 
-  await card.getByLabel('Blossom Server URL', { exact: true }).fill('https://blossom.example');
+  await card.getByLabel('Blossom Server', { exact: true }).fill('https://blossom.example');
   await card.getByRole('button', { name: 'Save', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Replace your Blossom server list?');

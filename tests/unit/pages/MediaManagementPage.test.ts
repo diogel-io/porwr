@@ -511,6 +511,16 @@ describe('MediaManagementPage card heading (porwr#490)', () => {
   });
 });
 
+describe('MediaManagementPage Blossom server field (porwr#491)', () => {
+  it('labels the field without a hint under it', async () => {
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).not.toContain('profile.blossomServerCaption');
+    // The q-input stub takes no aria-label prop, so the attribute lands on its root element.
+    expect(wrapper.find('[aria-label]').attributes('aria-label')).toBe('profile.blossomServer');
+  });
+});
+
 describe('MediaManagementPage gallery (porwr#483)', () => {
   const gallery = (wrapper: Wrapper) => wrapper.find('[data-testid="gallery-stub"]');
 

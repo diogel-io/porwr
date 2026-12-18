@@ -46,6 +46,9 @@ async function publishServerList(relay: string, servers: string[]): Promise<void
 const SERVER_LIST_HELP =
   'Your Blossom server list (BUD-03) tells Nostr clients where to upload your media and where to find it. Putting your preferred address first makes clients treat it as your preferred server; any other servers stay on the list as mirrors.';
 
+/** The hint the field used to carry under its label, removed in porwr#491. */
+const OLD_FIELD_HINT = 'URL of the Blossom server for image uploads';
+
 async function openMediaPage(page: Page, relay: string): Promise<void> {
   await createVault(page);
   // Point the app at the local relay before adding the account, as dm-relays.spec.ts does.
@@ -69,12 +72,14 @@ test.describe('media management', () => {
     await openMediaPage(page, relays.plain);
 
     const card = page.getByTestId('blossom-server-card');
-    const field = card.getByLabel('Blossom Server URL', { exact: true });
+    const field = card.getByLabel('Blossom Server', { exact: true });
     const save = card.getByRole('button', { name: 'Save', exact: true });
 
     // No list yet: the vault default, without its old trailing slash.
     await expect(field).toHaveValue('https://blossom.primal.net', { timeout: 6_000 });
     await expect(card.getByTestId('blossom-server-not-published')).toBeVisible();
+    // The field has no hint under its label (porwr#491).
+    await expect(page.getByText(OLD_FIELD_HINT)).toHaveCount(0);
 
     await field.fill('https://threenine.blossom.band/');
     await expect(save).toBeDisabled();
@@ -92,14 +97,14 @@ test.describe('media management', () => {
     expect(event!.tags).toEqual([['server', 'https://threenine.blossom.band']]);
 
     await page.reload();
-    await expect(page.getByLabel('Blossom Server URL', { exact: true })).toHaveValue(
+    await expect(page.getByLabel('Blossom Server', { exact: true })).toHaveValue(
       'https://threenine.blossom.band',
       { timeout: 6_000 },
     );
 
     await go(page, '/settings');
     await expect(page.getByRole('heading', { name: 'Extension Settings', level: 1 })).toBeVisible();
-    await expect(page.getByText('Blossom Server URL')).toHaveCount(0);
+    await expect(page.getByText('Blossom Server')).toHaveCount(0);
   });
 
   test('keeps the servers another client published after the new primary', async ({
@@ -111,7 +116,7 @@ test.describe('media management', () => {
     await openMediaPage(page, relays.plain);
 
     const card = page.getByTestId('blossom-server-card');
-    const field = card.getByLabel('Blossom Server URL', { exact: true });
+    const field = card.getByLabel('Blossom Server', { exact: true });
     await expect(field).toHaveValue('https://old.example', { timeout: 6_000 });
 
     await field.fill('https://new.example');
@@ -326,7 +331,7 @@ test.describe('media gallery', () => {
     );
 
     const card = page.getByTestId('blossom-server-card');
-    const field = card.getByLabel('Blossom Server URL', { exact: true });
+    const field = card.getByLabel('Blossom Server', { exact: true });
     await expect(field).toBeEnabled();
     await field.fill(OTHER_BLOSSOM);
     await card.getByRole('button', { name: 'Save', exact: true }).click();
@@ -376,11 +381,15 @@ test.describe('Blossom server list explanation (porwr#489)', () => {
     );
     // The explanation is not in the card body; only the hidden description carries it.
     await expect(card.getByText(SERVER_LIST_HELP, { exact: true })).toBeHidden();
+    // The field is labelled "Blossom Server" and has no hint under its label (porwr#491).
+    await expect(card.getByText('Blossom Server', { exact: true })).toBeVisible();
+    await expect(card.getByRole('textbox', { name: 'Blossom Server', exact: true })).toBeVisible();
+    await expect(page.getByText(OLD_FIELD_HINT)).toHaveCount(0);
 
     // Top-right corner: the icon's right edge is near the card's, and above the field.
     const cardBox = (await card.boundingBox())!;
     const infoBox = (await info.boundingBox())!;
-    const fieldBox = (await card.getByLabel('Blossom Server URL', { exact: true }).boundingBox())!;
+    const fieldBox = (await card.getByLabel('Blossom Server', { exact: true }).boundingBox())!;
     expect(cardBox.x + cardBox.width - (infoBox.x + infoBox.width)).toBeLessThan(48);
     expect(infoBox.y + infoBox.height).toBeLessThanOrEqual(fieldBox.y);
 
