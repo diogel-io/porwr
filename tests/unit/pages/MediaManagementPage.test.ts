@@ -74,6 +74,12 @@ const mountUnsettled = (extraStubs: Record<string, unknown> = {}) =>
     global: {
       stubs: {
         MediaGallery: GalleryStub,
+        // A stub, so the save button stays the first button on the page.
+        'card-notice': {
+          template:
+            '<div class="card-notice-stub" :data-title="title" :data-message="message" :data-tone="tone" :data-align="align" />',
+          props: ['title', 'message', 'tone', 'align'],
+        },
         'q-page': { template: '<div><slot /></div>' },
         'q-card': { template: '<div class="q-card"><slot /></div>' },
         'q-card-section': { template: '<section><slot /></section>' },
@@ -458,11 +464,37 @@ describe('MediaManagementPage loading state (porwr#420)', () => {
     },
   );
 
-  it('explains the Blossom server list below the field', async () => {
+  it('explains the Blossom server list behind an information icon, not in the card body (porwr#489)', async () => {
+    const wrapper = await mountPage();
+    const notice = wrapper.find('.card-notice-stub');
+
+    expect(notice.attributes('data-title')).toBe('mediaManagement.serverListHelpTitle');
+    expect(notice.attributes('data-message')).toBe('mediaManagement.serverListHelp');
+    expect(notice.attributes('data-tone')).toBe('info');
+    expect(notice.attributes('data-align')).toBe('right');
+    // The only place the explanation appears is the notice's own props.
+    expect(wrapper.text()).not.toContain('mediaManagement.serverListHelp');
+    // It sits beside the card heading, above the field.
+    const markup = wrapper.html();
+    expect(markup.indexOf('card-notice-stub')).toBeLessThan(markup.indexOf('<input'));
+  });
+
+  it('keeps the not-published message inline beside the notice', async () => {
     const wrapper = await mountPage();
 
-    expect(wrapper.find('[data-testid="blossom-server-help"]').text()).toBe(
-      'mediaManagement.serverListHelp',
+    expect(wrapper.find('.card-notice-stub').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="blossom-server-not-published"]').text()).toBe(
+      'mediaManagement.notPublished',
+    );
+  });
+
+  it('keeps the unreachable-list banner inline beside the notice', async () => {
+    mocks.fetchServerList.mockResolvedValue({ status: 'unreachable' });
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('.card-notice-stub').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="blossom-server-load-error"]').text()).toBe(
+      'mediaManagement.loadError',
     );
   });
 });

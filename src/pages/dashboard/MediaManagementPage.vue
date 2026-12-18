@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import CardNotice from '@/components/dashboard/CardNotice.vue';
 import MediaGallery from '@/components/dashboard/MediaGallery.vue';
 import useAccountStore from '@/stores/account-store';
 import useSettingsStore from '@/stores/settings-store';
@@ -176,7 +177,17 @@ onMounted(async () => {
         {{ announceLoading ? t('mediaManagement.loading') : '' }}
       </span>
       <q-card-section v-if="activeStoredKey">
-        <h2 class="text-subtitle1 q-mb-md">{{ t('profile.blossomServer') }}</h2>
+        <!-- The explanation sits behind an icon in the card's top-right corner (porwr#489). -->
+        <div class="row items-center justify-between no-wrap q-mb-md">
+          <h2 class="text-subtitle1 q-my-none">{{ t('profile.blossomServer') }}</h2>
+          <card-notice
+            tone="info"
+            align="right"
+            :title="t('mediaManagement.serverListHelpTitle')"
+            :message="t('mediaManagement.serverListHelp')"
+            data-testid="blossom-server-help"
+          />
+        </div>
         <q-list>
           <q-item>
             <q-item-section>
@@ -207,12 +218,10 @@ onMounted(async () => {
                   />
                 </div>
               </div>
-              <q-item-label caption class="q-mt-sm" data-testid="blossom-server-help">
-                {{ t('mediaManagement.serverListHelp') }}
-              </q-item-label>
               <q-item-label
                 v-if="listStatus === 'not-found'"
                 caption
+                class="q-mt-sm"
                 data-testid="blossom-server-not-published"
               >
                 {{ t('mediaManagement.notPublished') }}
