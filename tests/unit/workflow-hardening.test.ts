@@ -17,13 +17,28 @@ const workflows = readdirSync(DIR)
 
 describe('workflow hardening', () => {
   it('finds the workflows', () => {
-    expect(workflows.map(({ name }) => name).sort()).toEqual(['ci.yml', 'e2e.yml', 'release.yml']);
+    expect(workflows.map(({ name }) => name).sort()).toEqual([
+      'ci.yml',
+      'e2e.yml',
+      'pr-review-bot.yml',
+      'release.yml',
+    ]);
   });
 
-  it.each(workflows)('$name pins every action to a commit SHA with its version', ({ source }) => {
+  it.each(workflows)('$name pins every action to a commit SHA with its version', ({ name, source }) => {
     const uses = [...source.matchAll(/^\s*(?:-\s*)?uses:\s*(.+)$/gm)].map(([, value]) =>
       value!.trim(),
     );
+
+    if (name === 'pr-review-bot.yml') {
+      // Calls the shared reusable workflow in the public threenine/.github repo, pinned to a SHA.
+      expect(uses).toEqual([
+        expect.stringMatching(
+          /^threenine\/\.github\/\.github\/workflows\/pr-review-bot\.yml@[0-9a-f]{40}$/,
+        ),
+      ]);
+      return;
+    }
 
     expect(uses.length).toBeGreaterThan(0);
     for (const use of uses) {
@@ -31,9 +46,18 @@ describe('workflow hardening', () => {
     }
   });
 
-  it.each(workflows)('$name is read-only at workflow level', ({ source }) => {
+  it.each(workflows)('$name is read-only at workflow level', ({ name, source }) => {
     // The block before `jobs:` is the workflow level; a job may grant itself more below.
     const header = source.slice(0, source.search(/^jobs:/m));
+
+    if (name === 'pr-review-bot.yml') {
+      // The PR review bot comments on the PR and ticks linked-issue checkboxes; write is its job.
+      expect(header).toMatch(/^permissions:\s*$/m);
+      expect(header).toMatch(/^\s+contents: read$/m);
+      expect(header).toMatch(/^\s+pull-requests: write$/m);
+      expect(header).toMatch(/^\s+issues: write$/m);
+      return;
+    }
 
     expect(header).toMatch(/^permissions:\s*\n\s+contents: read\s*$/m);
     expect(header).not.toMatch(/:\s*write/);
