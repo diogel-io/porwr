@@ -132,7 +132,7 @@ test.describe('onboarding in Firefox', () => {
       // The file dialog is the browser's; WebDriver hands the file to the input directly.
       await (await driver.findElement({ css: '.sidebar-setup input[type="file"]' })).sendKeys(file);
       const password = await driver.findElement({
-        css: '[data-testid="sidebar-restore-password"] input',
+        css: '.sidebar-restore-vault input[type="password"]',
       });
 
       // A wrong password makes no vault, and says so.
