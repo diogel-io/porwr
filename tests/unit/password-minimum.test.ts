@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
  */
 const ROOT = resolve(__dirname, '../..');
 const FORMS = [
-  'src/components/sidebar/SidebarSetup.vue',
+  'src/components/sidebar/SidebarCreateVault.vue',
   'src/pages/extension/VaultLogin.vue',
   'src/composables/useVault.ts',
   'src/components/dashboard/ExportDialog.vue',
