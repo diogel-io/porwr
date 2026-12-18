@@ -13,7 +13,7 @@ async function goTo(page: Page, hash: string): Promise<void> {
   await page.reload();
 }
 
-const panel = (page: Page) => page.locator('.security-warning__panel');
+const panel = (page: Page) => page.locator('.card-notice__panel');
 
 test.describe('security warning (#298)', () => {
   test('sits in the Keys card and opens on hover and on focus', async ({ openPage }) => {
@@ -22,7 +22,7 @@ test.describe('security warning (#298)', () => {
     await seedAccounts(page, [TEST_ACCOUNT]);
     await goTo(page, '/keys');
 
-    const warning = page.locator('.key-management-page__card .security-warning');
+    const warning = page.locator('.key-management-page__card .card-notice');
     await expect(warning).toBeVisible();
     await expect(warning).toHaveAccessibleName('Security Warning');
     await expect(warning).toHaveAccessibleDescription(/Never share private keys or nsec values/);
@@ -50,7 +50,7 @@ test.describe('security warning (#298)', () => {
       .first()
       .click();
 
-    const warning = page.locator('.view-key-page__card .security-warning');
+    const warning = page.locator('.view-key-page__card .card-notice');
     await expect(warning).toBeVisible();
     await expect(warning).toHaveAccessibleName('Important');
 

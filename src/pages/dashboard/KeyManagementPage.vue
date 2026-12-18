@@ -3,7 +3,7 @@ import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import useAccountStore from '@/stores/account-store';
 import KeyManagementTable from '@/components/dashboard/key-management/KeyManagementTable.vue';
-import SecurityWarning from '@/components/dashboard/SecurityWarning.vue';
+import CardNotice from '@/components/dashboard/CardNotice.vue';
 import VaultBackupCard from '@/components/dashboard/key-management/VaultBackupCard.vue';
 
 const { t } = useI18n();
@@ -26,7 +26,7 @@ onMounted(async () => {
     <q-card class="dashboard-card key-management-page__card">
       <q-card-section class="row q-col-gutter-sm justify-between items-center">
         <div>
-          <security-warning
+          <card-notice
             :title="t('keyManagement.securityWarning.title')"
             :message="t('keyManagement.securityWarning.message')"
           />

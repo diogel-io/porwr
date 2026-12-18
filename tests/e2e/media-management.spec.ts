@@ -43,6 +43,9 @@ async function publishServerList(relay: string, servers: string[]): Promise<void
   }
 }
 
+const SERVER_LIST_HELP =
+  'Your Blossom server list (BUD-03) tells Nostr clients where to upload your media and where to find it. Putting your preferred address first makes clients treat it as your preferred server; any other servers stay on the list as mirrors.';
+
 async function openMediaPage(page: Page, relay: string): Promise<void> {
   await createVault(page);
   // Point the app at the local relay before adding the account, as dm-relays.spec.ts does.
@@ -72,9 +75,6 @@ test.describe('media management', () => {
     // No list yet: the vault default, without its old trailing slash.
     await expect(field).toHaveValue('https://blossom.primal.net', { timeout: 6_000 });
     await expect(card.getByTestId('blossom-server-not-published')).toBeVisible();
-    await expect(card.getByTestId('blossom-server-help')).toHaveText(
-      'Your Blossom server list (BUD-03) tells Nostr clients where to upload your media and where to find it. Putting your preferred address first makes clients treat it as your preferred server; any other servers stay on the list as mirrors.',
-    );
 
     await field.fill('https://threenine.blossom.band/');
     await expect(save).toBeDisabled();
@@ -337,5 +337,64 @@ test.describe('media gallery', () => {
     await expect(gallery.getByRole('img')).toHaveCount(1, { timeout: 10_000 });
     await expect(gallery.getByRole('img')).toHaveAttribute('src', `${OTHER_BLOSSOM}/${hash(7)}`);
     expect(listRequests(other)).toHaveLength(1);
+  });
+});
+
+// An empty relay rather than `nak`, so this runs wherever the gallery tests do.
+test.describe('Blossom server list explanation (porwr#489)', () => {
+  let relay: EmptyRelay;
+
+  test.beforeEach(async () => {
+    relay = await startEmptyRelay();
+  });
+
+  test.afterEach(async () => {
+    await relay.close();
+  });
+
+  test('explains the server list behind an information icon in the card (porwr#489)', async ({
+    openPage,
+  }) => {
+    const page = await openPage('/login');
+    await stubBlossom(page.context(), BLOSSOM, { list: [] });
+    // An empty relay, so the account has no list and the not-published message shows.
+    await openGallery(page, relay);
+
+    const card = page.getByTestId('blossom-server-card');
+    const info = card.getByTestId('blossom-server-help');
+    const panel = page.locator('.card-notice__panel');
+
+    await expect(card.getByTestId('blossom-server-not-published')).toBeVisible({ timeout: 6_000 });
+    await expect(info).toBeVisible();
+    await expect(info).toHaveAccessibleName('About your Blossom server list');
+    await expect(info).toHaveAccessibleDescription(
+      `About your Blossom server list. ${SERVER_LIST_HELP}`,
+    );
+    // The explanation is not in the card body; only the hidden description carries it.
+    await expect(card.getByText(SERVER_LIST_HELP, { exact: true })).toBeHidden();
+
+    // Top-right corner: the icon's right edge is near the card's, and above the field.
+    const cardBox = (await card.boundingBox())!;
+    const infoBox = (await info.boundingBox())!;
+    const fieldBox = (await card.getByLabel('Blossom Server URL', { exact: true }).boundingBox())!;
+    expect(cardBox.x + cardBox.width - (infoBox.x + infoBox.width)).toBeLessThan(48);
+    expect(infoBox.y + infoBox.height).toBeLessThanOrEqual(fieldBox.y);
+
+    await info.hover();
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('About your Blossom server list');
+    await expect(panel).toContainText(SERVER_LIST_HELP);
+    // Aligned right, so the panel stays on the page.
+    const viewport = page.viewportSize()!;
+    const panelBox = (await panel.boundingBox())!;
+    expect(panelBox.x).toBeGreaterThanOrEqual(0);
+    expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(viewport.width);
+    await page.mouse.move(0, 0);
+    await expect(panel).toBeHidden();
+
+    await info.focus();
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
   });
 });

@@ -54,15 +54,13 @@ describe('KeyManagementPage.vue', () => {
     await wrapper.vm.$nextTick();
 
     // The warning is a corner icon in the Keys card header, before the key actions (#298).
-    const warning = wrapper.find('.security-warning');
+    const warning = wrapper.find('.card-notice');
     expect(warning.exists()).toBe(true);
     expect(warning.attributes('aria-label')).toBe('keyManagement.securityWarning.title');
     expect(warning.text()).toContain('keyManagement.securityWarning.message');
     const markup = wrapper.html();
-    expect(markup.indexOf('security-warning')).toBeLessThan(
-      markup.indexOf('keyManagement.importKey'),
-    );
-    expect(markup.indexOf('security-warning')).toBeGreaterThan(
+    expect(markup.indexOf('card-notice')).toBeLessThan(markup.indexOf('keyManagement.importKey'));
+    expect(markup.indexOf('card-notice')).toBeGreaterThan(
       markup.indexOf('navigation.keys.caption'),
     );
 

@@ -8,7 +8,7 @@ import type { AccountSummary } from '@/types/accounts';
 import useAccountStore from '@/stores/account-store';
 import ViewStoredKey from '@/components/dashboard/ViewStoredKey.vue';
 import ExportButton from '@/components/dashboard/ExportButton.vue';
-import SecurityWarning from '@/components/dashboard/SecurityWarning.vue';
+import CardNotice from '@/components/dashboard/CardNotice.vue';
 import DashboardBreadcrumbs, {
   type BreadcrumbItem,
 } from '@/components/dashboard/DashboardBreadcrumbs.vue';
@@ -121,7 +121,7 @@ async function saveAlias() {
 
     <q-card v-if="storedKey" class="dashboard-card view-key-page__card">
       <q-card-section class="q-pa-lg q-pb-none">
-        <security-warning :title="t('warning.title')" :message="t('warning.message')" />
+        <card-notice :title="t('warning.title')" :message="t('warning.message')" />
       </q-card-section>
 
       <q-card-section class="q-pa-lg">

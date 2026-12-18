@@ -77,6 +77,9 @@ $dark-badge: $warning;
   --card-elevated-bg: #ffffff;
   --dashboard-border: rgba(15, 23, 42, 0.08);
   --dashboard-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+  // Information icon on a card (porwr#489). $info is 1.9:1 on a white card; sky-700 is 5.9:1.
+  --card-notice-info: #0369a1; // sky-700
 }
 
 .body--dark {
@@ -110,4 +113,7 @@ $dark-badge: $warning;
   --card-elevated-bg: #222831;
   --dashboard-border: rgba(255, 255, 255, 0.12);
   --dashboard-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+
+  // Information icon on a card: $info is 7.8:1 on --card-elevated-bg.
+  --card-notice-info: #{$info};
 }

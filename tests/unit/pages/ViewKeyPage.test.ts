@@ -61,7 +61,7 @@ const mountPage = async () => {
           props: ['label'],
           template: '<button class="save-alias" @click="$emit(\'click\')">{{ label }}</button>',
         },
-        'security-warning': true,
+        'card-notice': true,
         'view-stored-key': {
           props: ['revealable'],
           template: '<div class="stored-key-stub" :data-revealable="String(revealable)" />',
