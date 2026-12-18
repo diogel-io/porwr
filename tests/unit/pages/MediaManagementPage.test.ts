@@ -7,6 +7,7 @@ const BOB = { id: 'b'.repeat(64), alias: 'bob', createdAt: '', account: { privke
 const mocks = vi.hoisted(() => ({
   fetchServerList: vi.fn(),
   publishServerList: vi.fn(),
+  listBlossomBlobs: vi.fn(),
   notify: vi.fn(),
   dialog: vi.fn(),
   /** What the user does with the "replace your list" dialog. */
@@ -35,6 +36,8 @@ vi.mock('@/services/blossom-server-list', async () => {
   };
 });
 
+vi.mock('@/services/blossom-list-service', () => ({ listBlossomBlobs: mocks.listBlossomBlobs }));
+
 vi.mock('@/stores/settings-store', async () => {
   const { reactive } = await import('vue');
   const store = reactive(mocks.settings);
@@ -58,11 +61,19 @@ vi.mock('quasar', () => ({
 import MediaManagementPage from '@/pages/dashboard/MediaManagementPage.vue';
 import useAccountStore from '@/stores/account-store';
 
+/** Stands in for the gallery, showing what the page hands it. */
+const GalleryStub = {
+  name: 'MediaGallery',
+  props: ['pubkey', 'server'],
+  template: '<div data-testid="gallery-stub" :data-pubkey="pubkey" :data-server="server" />',
+};
+
 // Mounts without waiting, so a test can see the DOM as first rendered.
-const mountUnsettled = () =>
+const mountUnsettled = (extraStubs: Record<string, unknown> = {}) =>
   mount(MediaManagementPage, {
     global: {
       stubs: {
+        MediaGallery: GalleryStub,
         'q-page': { template: '<div><slot /></div>' },
         'q-card': { template: '<div class="q-card"><slot /></div>' },
         'q-card-section': { template: '<section><slot /></section>' },
@@ -84,12 +95,13 @@ const mountUnsettled = () =>
           props: ['label', 'disable', 'loading'],
           emits: ['click'],
         },
+        ...extraStubs,
       },
     },
   });
 
-const mountPage = async () => {
-  const wrapper = mountUnsettled();
+const mountPage = async (extraStubs: Record<string, unknown> = {}) => {
+  const wrapper = mountUnsettled(extraStubs);
   await flushPromises();
   return wrapper;
 };
@@ -111,6 +123,7 @@ beforeEach(() => {
   mocks.accounts.activeKey = 'alice';
   mocks.fetchServerList.mockResolvedValue({ status: 'not-found' });
   mocks.publishServerList.mockResolvedValue(undefined);
+  mocks.listBlossomBlobs.mockResolvedValue({ ok: true, page: { blobs: [] } });
   mocks.dialogAnswer = 'ok';
   mocks.dialog.mockImplementation(() => {
     const dialog = {
@@ -451,5 +464,92 @@ describe('MediaManagementPage loading state (porwr#420)', () => {
     expect(wrapper.find('[data-testid="blossom-server-help"]').text()).toBe(
       'mediaManagement.serverListHelp',
     );
+  });
+});
+
+describe('MediaManagementPage gallery (porwr#483)', () => {
+  const gallery = (wrapper: Wrapper) => wrapper.find('[data-testid="gallery-stub"]');
+
+  it('lists the published primary for the active account', async () => {
+    mocks.fetchServerList.mockResolvedValue({
+      status: 'found',
+      servers: ['https://primary.example', 'https://mirror.example'],
+    });
+
+    const wrapper = await mountPage();
+
+    expect(gallery(wrapper).attributes('data-server')).toBe('https://primary.example');
+    expect(gallery(wrapper).attributes('data-pubkey')).toBe(ALICE.id);
+  });
+
+  it('lists the vault default for an account with no list', async () => {
+    const wrapper = await mountPage();
+
+    expect(gallery(wrapper).attributes('data-server')).toBe('https://vault.example');
+  });
+
+  it('waits for the server list before showing the gallery', async () => {
+    mocks.fetchServerList.mockReturnValue(new Promise(() => {}));
+
+    const wrapper = await mountPage();
+
+    expect(gallery(wrapper).exists()).toBe(false);
+  });
+
+  it('keeps the saved server while the user types, and moves to the new one after Save', async () => {
+    mocks.fetchServerList.mockResolvedValue({ status: 'found', servers: ['https://old.example'] });
+    const wrapper = await mountPage();
+
+    await wrapper.find('input').setValue('https://new.example');
+    await flushPromises();
+    expect(gallery(wrapper).attributes('data-server')).toBe('https://old.example');
+
+    await save(wrapper);
+
+    expect(gallery(wrapper).attributes('data-server')).toBe('https://new.example');
+  });
+
+  it('keeps the saved server when publishing fails', async () => {
+    mocks.fetchServerList.mockResolvedValue({ status: 'found', servers: ['https://old.example'] });
+    mocks.publishServerList.mockRejectedValue(new Error('no relay accepted it'));
+    const wrapper = await mountPage();
+
+    await wrapper.find('input').setValue('https://new.example');
+    await save(wrapper);
+
+    expect(gallery(wrapper).attributes('data-server')).toBe('https://old.example');
+  });
+
+  it('follows the account when another is chosen', async () => {
+    mocks.fetchServerList.mockImplementation((pubkey: string) =>
+      Promise.resolve({
+        status: 'found',
+        servers: [pubkey === BOB.id ? 'https://bob.example' : 'https://alice.example'],
+      }),
+    );
+    const wrapper = await mountPage();
+
+    (useAccountStore() as unknown as typeof mocks.accounts).activeAccountOrFirst = BOB;
+    await flushPromises();
+
+    expect(gallery(wrapper).attributes('data-pubkey')).toBe(BOB.id);
+    expect(gallery(wrapper).attributes('data-server')).toBe('https://bob.example');
+  });
+
+  it('leaves the field and Save working when the gallery cannot list', async () => {
+    mocks.listBlossomBlobs.mockResolvedValue({ ok: false, code: 'unsupported' });
+    const wrapper = await mountPage({ MediaGallery: false, RemoteImage: true });
+
+    expect(wrapper.find('[data-testid="media-gallery-status"]').text()).toBe(
+      'mediaManagement.gallery.errors.unsupported',
+    );
+
+    await wrapper.find('input').setValue('https://new.example');
+    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined();
+    await save(wrapper);
+
+    expect(mocks.publishServerList).toHaveBeenCalledWith(ALICE.id, [
+      ['server', 'https://new.example'],
+    ]);
   });
 });

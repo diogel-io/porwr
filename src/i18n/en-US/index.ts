@@ -685,6 +685,26 @@ export default {
       'Your Blossom server list could not be loaded, so saving publishes only this server. Any other servers you published in another app will be dropped.',
     saveAnyway: 'Save anyway',
     cancel: 'Cancel',
+    gallery: {
+      title: 'Your images',
+      caption: 'Images this account has on {server}, newest first.',
+      loading: 'Loading your images…',
+      empty: 'No images yet. Images you upload to this server will appear here.',
+      page: 'Page {page}',
+      previous: 'Previous',
+      next: 'Next',
+      pages: 'Image pages',
+      alt: 'Image uploaded {date}, {type}, {size}',
+      errors: {
+        unsupported: 'This server does not offer a list of your images.',
+        unreachable: 'Could not reach {server}.',
+        refused: '{server} refused to list your images.',
+        needs_local_key:
+          '{server} asks for a signature to list your images. Porwr cannot make one for a remote-signer account.',
+        not_https: 'Porwr lists images only from an https:// server.',
+        failed: 'Could not load your images.',
+      },
+    },
   },
   remoteImages: {
     loadOne: 'Load image',

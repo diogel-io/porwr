@@ -11,12 +11,12 @@ permissions:
 
 jobs:
   review:
-    uses: threenine/.github/.github/workflows/pr-review-bot.yml@21f6291bda1069f910ee11d9c51b89e571acb492
+    uses: threenine/.github/.github/workflows/pr-review-bot-v2.yml@b1fac16dbd0a052e55053f78cdb83bf098dad34a
     secrets:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     with:
       ollama_host: "http://localhost:11434"          # local Ollama reachable from the runner
       model: "qwen4-ctx3"
       runner_labels: '["self-hosted","linux","ollama","org"]'
-      auto_approve: "false"   # advisory on porwr: LLM auto-approval is a prompt-injection/branch-protection risk (see bot review critical)                            # approve when review finds 0 critical / 0 important
-      # review_aspects: "all"  # default: code-reviewer silent-failure-hunter pr-test-analyzer
+      # auto_approve is off everywhere: the review is advisory; a human merges
+      # review_aspects: default code-reviewer silent-failure-hunter pr-test-analyzer ticket-checker

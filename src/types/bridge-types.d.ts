@@ -24,6 +24,7 @@ import type {
 import type { AccountSignRequest } from './account-signing';
 import type { Nip46AuthChallengeView, Nip46OpenAuthChallengeRequest } from './nip46';
 import type { ContactRefreshRequest, ContactRefreshResult } from './contact-list';
+import type { BlossomBlob, BlossomListErrorCode } from '@/services/blossom-blobs';
 import type {
   AccountRequest,
   AccountSummary,
@@ -146,6 +147,7 @@ export type BridgeAction =
   | 'permission.check'
   | 'permission.grant'
   | 'blossom.upload'
+  | 'blossom.list'
   | 'ping'
   | 'vault.getView'
   | 'accounts.add'
@@ -296,6 +298,16 @@ export interface BridgeRequestMap {
     /** The account the image is for; the upload is refused if it is no longer active (porwr#417). */
     accountPubkey?: string;
     file?: File;
+  };
+  /** Lists the active account's blobs on its Blossom server, for Porwr's own Media page (porwr#483). */
+  'blossom.list': {
+    id: string;
+    action: 'blossom.list';
+    blossomServer: string;
+    /** The account whose blobs are listed; refused unless it is the active one. */
+    accountPubkey: string;
+    /** The last hash of the previous page (BUD-12 `cursor`). */
+    cursor?: string;
   };
   ping: {
     id: string;
@@ -580,6 +592,9 @@ export interface BridgeResponseMap {
   'permission.grant': boolean;
   'blossom.upload':
     { success: true; url: string; sha256?: string } | { success: false; error: string };
+  'blossom.list':
+    | { success: true; blobs: BlossomBlob[]; nextCursor?: string }
+    | { success: false; code: BlossomListErrorCode };
   ping: string;
   'vault.getView': VaultView | { success: false; error: string };
   'accounts.add': AccountSummary | { success: false; error: string };
