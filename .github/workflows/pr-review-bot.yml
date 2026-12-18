@@ -18,5 +18,5 @@ jobs:
       ollama_host: "http://localhost:11434"          # local Ollama reachable from the runner
       model: "qwen4-ctx3"
       runner_labels: '["self-hosted","linux","ollama","org"]'
-      auto_approve: "true"                            # approve when review finds 0 critical / 0 important
+      auto_approve: "false"   # advisory on porwr: LLM auto-approval is a prompt-injection/branch-protection risk (see bot review critical)                            # approve when review finds 0 critical / 0 important
       # review_aspects: "all"  # default: code-reviewer silent-failure-hunter pr-test-analyzer
