@@ -179,11 +179,15 @@ export const handleVaultExport = logWrapper(
 
 export const handleVaultImport = logWrapper(
   async (
-    payload: { encryptedData: string; password: string },
+    payload: { encryptedData: string; password: string; replaceExisting?: boolean },
     _origin: string,
   ): Promise<HandlerResult<void>> => {
     void _origin;
-    const result = await importV(payload.encryptedData, payload.password);
+    const result = await importV(
+      payload.encryptedData,
+      payload.password,
+      payload.replaceExisting === true,
+    );
 
     if (result.success) {
       return { success: true, data: undefined };

@@ -374,6 +374,11 @@ export interface BridgeRequestMap {
     payload?: { encryptedData: string; password: string };
     encryptedData?: string;
     password?: string;
+    /**
+     * Replace a vault that is already there. Only Keys > Restore vault sends it; anything but
+     * `true` refuses to write over a vault (#485).
+     */
+    replaceExisting?: boolean;
   };
   'activity.mark': {
     id: string;

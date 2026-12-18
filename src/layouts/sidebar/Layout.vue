@@ -21,6 +21,12 @@ const { pendingCount } = useApprovalQueue();
 const hasPending = computed(() => pendingCount.value > 0);
 
 /**
+ * Account and management controls need a vault known to be open. While the vault cannot be read
+ * (S21, #485) they stay hidden, as they do on set-up. Lock stays, since locking is always safe.
+ */
+const showUnlockedChrome = computed(() => vaultStore.isUnlocked && !vaultStore.vaultStatusUnknown);
+
+/**
  * The badge carries the number visually; this is what a screen reader announces instead (NFR-4).
  */
 const switchedAlias = ref<string | null>(null);
@@ -51,7 +57,7 @@ const pendingLabel = computed(() =>
           Specification §3's account switcher. It chooses the identity a *new* site binds to; it
           cannot re-target one already connected, and says so (#116).
         -->
-        <AccountSwitcher v-if="vaultStore.isUnlocked" @switched="onAccountSwitched" />
+        <AccountSwitcher v-if="showUnlockedChrome" @switched="onAccountSwitched" />
 
         <q-badge v-if="hasPending" class="sidebar-header__pending" aria-hidden="true" rounded>
           {{ pendingCount }}
@@ -96,7 +102,7 @@ const pendingLabel = computed(() =>
 
       Accepted consequence: while locked, the panel offers no route to a management surface.
     -->
-    <SidebarFooterLinks v-if="vaultStore.isUnlocked" />
+    <SidebarFooterLinks v-if="showUnlockedChrome" />
   </q-layout>
 </template>
 

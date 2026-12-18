@@ -120,6 +120,7 @@ export default {
         invalidFile: 'This file is not a Porwr vault backup, or it is damaged.',
         wrongPassword: 'That password does not open this backup.',
         failed: 'The backup could not be restored.',
+        vaultExists: 'A vault is already set up here, so the backup was not restored.',
       },
       success: "Your vault was replaced from the backup. Unlock it with the backup's password.",
     },
@@ -1041,5 +1042,17 @@ export default {
   errors: {
     notFound: 'Oops. Nothing here...',
     goHome: 'Go Home',
+  },
+  vault: {
+    // The vault database could not be read, so whether there is a vault is not known (#485). This
+    // is shown instead of set-up, which would offer to create a vault over one that may be there.
+    statusUnknown: {
+      title: "Porwr couldn't check for your vault",
+      panelBody: 'Nothing has been changed. Try again, or close and reopen the panel.',
+      tabBody: 'Nothing has been changed. Try again, or reload this page.',
+      action: 'Try again',
+    },
+    alreadyExists:
+      'A vault is already set up here, so nothing was changed. Unlock it with its password.',
   },
 };

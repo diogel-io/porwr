@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const testState = vi.hoisted(() => ({
   notify: vi.fn(),
   importVaultFromFile: vi.fn(),
-  hasVault: vi.fn(),
+  vaultPresence: vi.fn(),
   storageGet: vi.fn(),
 }));
 
@@ -29,7 +29,7 @@ vi.mock('@/composables/useVaultManagement', () => ({
 // change the way the panel will, rather than a mock agreeing with itself.
 vi.mock('@/services/vault-service', () => ({
   createVault: vi.fn(),
-  hasVault: testState.hasVault,
+  getVaultPresence: testState.vaultPresence,
   lockVault: vi.fn(),
   unlockVault: vi.fn(),
 }));
@@ -91,7 +91,7 @@ describe('SidebarRestoreVault (#482)', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
-    testState.hasVault.mockResolvedValue(false);
+    testState.vaultPresence.mockResolvedValue('absent');
     testState.storageGet.mockResolvedValue(false);
   });
 
@@ -149,7 +149,7 @@ describe('SidebarRestoreVault (#482)', () => {
   it('does not import if a vault exists by the time Restore is pressed', async () => {
     const wrapper = mountScreen();
     await fillIn(wrapper);
-    testState.hasVault.mockResolvedValue(true);
+    testState.vaultPresence.mockResolvedValue('present');
 
     await restoreButton(wrapper).trigger('click');
     await flushPromises();
@@ -161,10 +161,56 @@ describe('SidebarRestoreVault (#482)', () => {
     expect(passwordValue(wrapper)).toBe('');
   });
 
+  // #485: a read that cannot tell is not "no vault", so nothing is sent.
+  it('does not import when the vault check cannot tell whether a vault is there', async () => {
+    const wrapper = mountScreen();
+    await fillIn(wrapper);
+    testState.vaultPresence.mockResolvedValue('unknown');
+
+    await restoreButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(testState.importVaultFromFile).not.toHaveBeenCalled();
+    expect(useVaultStore().vaultStatusUnknown).toBe(true);
+    expect(passwordValue(wrapper)).toBe('');
+  });
+
+  it('sends the restore without permission to replace a vault (#485)', async () => {
+    testState.importVaultFromFile.mockResolvedValue({ success: true });
+    const wrapper = mountScreen();
+    await fillIn(wrapper, 'secret');
+
+    await restoreButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(testState.importVaultFromFile).toHaveBeenCalledWith(backup, 'secret');
+    expect(testState.importVaultFromFile.mock.calls[0]).toHaveLength(2);
+  });
+
+  it('says so and moves on to unlock when the background found a vault after all (#485)', async () => {
+    testState.importVaultFromFile.mockImplementation(async () => {
+      // Another tab created a vault after the check; the background refused to replace it.
+      testState.vaultPresence.mockResolvedValue('present');
+      return { success: false, reason: 'vaultExists' };
+    });
+    const wrapper = mountScreen();
+    await fillIn(wrapper);
+
+    await restoreButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(testState.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'warning', message: 'vault.alreadyExists' }),
+    );
+    expect(useVaultStore().vaultExists).toBe(true);
+    expect(wrapper.find('[data-testid="sidebar-restore-error"]').exists()).toBe(false);
+    expect(passwordValue(wrapper)).toBe('');
+  });
+
   it('on success, says so and refreshes the store, so the panel shows unlock', async () => {
     testState.importVaultFromFile.mockImplementation(async () => {
       // The background has written the vault and locked it.
-      testState.hasVault.mockResolvedValue(true);
+      testState.vaultPresence.mockResolvedValue('present');
       return { success: true };
     });
     const wrapper = mountScreen();

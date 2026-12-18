@@ -32,6 +32,10 @@ vi.mock('@/services/database', () => {
   return {
     db: {
       vaults: vaultsMock,
+      // Dexie runs the callback inside the transaction; the mock just runs it (#485).
+      transaction: vi.fn(async (_mode: string, _table: unknown, run: () => Promise<unknown>) =>
+        run(),
+      ),
       table: (name: string) => {
         if (name === 'vaults') {
           return vaultsMock;
@@ -390,7 +394,7 @@ describe('Vault', () => {
       const onLocked = vi.fn();
       const stopListening = onVaultLocked(onLocked);
 
-      const result = await importVault(backup, BACKUP_PASSWORD);
+      const result = await importVault(backup, BACKUP_PASSWORD, true);
       stopListening();
 
       expect(result).toEqual({ success: true });
@@ -448,7 +452,9 @@ describe('Vault', () => {
       }) as never);
 
       const unlocking = unlockVault(TEST_PASSWORD);
-      await expect(importVault(backup, BACKUP_PASSWORD)).resolves.toMatchObject({ success: true });
+      await expect(importVault(backup, BACKUP_PASSWORD, true)).resolves.toMatchObject({
+        success: true,
+      });
       imported.resolve();
 
       await expect(unlocking).resolves.toMatchObject({ success: false, error: 'Vault is locked' });
@@ -530,6 +536,136 @@ describe('Vault', () => {
         success: true,
       });
       expect(isVaultUnlocked()).toBe(true);
+    });
+  });
+
+  describe('never writing over an existing vault (#485)', () => {
+    const OTHER_PASSWORD = 'other-password-456';
+    const BACKUP_PASSWORD = 'backup-password';
+    const BACKUP_DATA: VaultData = { accounts: [] };
+
+    const encryptBackup = async () => {
+      const { key, salt } = await deriveNewKey(BACKUP_PASSWORD);
+      return encryptWithKey(BACKUP_DATA, key, salt);
+    };
+
+    /** An existing vault, unlocked, as a user who set one up in another tab has it. */
+    const existingVault = async () => {
+      vi.clearAllMocks();
+      mockVaultsTable.clear();
+      await lockVault();
+      await createNewVault(TEST_PASSWORD, TEST_DATA);
+      return mockVaultsTable.get('master')!.encryptedData;
+    };
+
+    it('refuses to create over a vault and leaves it, and its unlock, as they were', async () => {
+      const before = await existingVault();
+      const onLocked = vi.fn();
+      const stopListening = onVaultLocked(onLocked);
+
+      const result = await createNewVault(OTHER_PASSWORD, { accounts: [] });
+      stopListening();
+
+      expect(result).toEqual({
+        success: false,
+        error: 'A vault already exists',
+        errorCode: 'VLT_ALREADY_EXISTS',
+      });
+      expect(mockVaultsTable.get('master')!.encryptedData).toBe(before);
+      expect(isVaultUnlocked()).toBe(true);
+      expect(onLocked).not.toHaveBeenCalled();
+      await expect(getVaultData()).resolves.toMatchObject({ success: true, vaultData: TEST_DATA });
+    });
+
+    it('refuses to create when it cannot tell whether a vault is there', async () => {
+      const before = await existingVault();
+      vi.mocked(db.vaults.put).mockClear();
+      vi.mocked(db.vaults.get).mockRejectedValueOnce(new Error('IndexedDB internal error'));
+
+      const result = await createNewVault(OTHER_PASSWORD, { accounts: [] });
+
+      expect(result).toMatchObject({ success: false, errorCode: 'GEN_UNKNOWN' });
+      expect(db.vaults.put).not.toHaveBeenCalled();
+      expect(mockVaultsTable.get('master')!.encryptedData).toBe(before);
+      expect(isVaultUnlocked()).toBe(true);
+    });
+
+    it('keeps a vault written while the new one was being encrypted, and ends locked', async () => {
+      const before = await existingVault();
+      await lockVault();
+      vi.clearAllMocks();
+      // The first read finds nothing; the vault is there by the time the write checks again.
+      vi.mocked(db.vaults.get).mockResolvedValueOnce(undefined as never);
+
+      const result = await createNewVault(OTHER_PASSWORD, { accounts: [] });
+
+      expect(result).toMatchObject({ success: false, errorCode: 'VLT_ALREADY_EXISTS' });
+      expect(db.vaults.put).not.toHaveBeenCalled();
+      expect(mockVaultsTable.get('master')!.encryptedData).toBe(before);
+      expect(isVaultUnlocked()).toBe(false);
+      await expect(unlockVault(TEST_PASSWORD)).resolves.toMatchObject({
+        success: true,
+        vaultData: TEST_DATA,
+      });
+    });
+
+    it('refuses a restore over a vault unless asked to replace it, and leaves it open', async () => {
+      const before = await existingVault();
+      const backup = await encryptBackup();
+      const onLocked = vi.fn();
+      const stopListening = onVaultLocked(onLocked);
+
+      const result = await importVault(backup, BACKUP_PASSWORD);
+      stopListening();
+
+      expect(result).toEqual({
+        success: false,
+        error: 'A vault already exists',
+        errorCode: 'VLT_ALREADY_EXISTS',
+      });
+      expect(mockVaultsTable.get('master')!.encryptedData).toBe(before);
+      expect(isVaultUnlocked()).toBe(true);
+      expect(onLocked).not.toHaveBeenCalled();
+    });
+
+    it('still checks the password first, so a wrong one is reported as that', async () => {
+      await existingVault();
+      const backup = await encryptBackup();
+
+      const result = await importVault(backup, `${BACKUP_PASSWORD}x`);
+
+      expect(result).toMatchObject({ success: false, errorCode: 'VLT_INVALID_PASSWORD' });
+    });
+
+    it('replaces the vault when asked to, as Keys > Restore vault does', async () => {
+      await existingVault();
+      const backup = await encryptBackup();
+
+      await expect(importVault(backup, BACKUP_PASSWORD, true)).resolves.toEqual({ success: true });
+
+      expect(mockVaultsTable.get('master')!.encryptedData).toBe(backup);
+      expect(isVaultUnlocked()).toBe(false);
+    });
+
+    it('restores into an empty database without being asked to replace anything', async () => {
+      vi.clearAllMocks();
+      mockVaultsTable.clear();
+      await lockVault();
+      const backup = await encryptBackup();
+
+      await expect(importVault(backup, BACKUP_PASSWORD)).resolves.toEqual({ success: true });
+
+      expect(mockVaultsTable.get('master')!.encryptedData).toBe(backup);
+    });
+
+    it('checks and writes in one transaction', async () => {
+      vi.clearAllMocks();
+      mockVaultsTable.clear();
+      await lockVault();
+
+      await createNewVault(TEST_PASSWORD, TEST_DATA);
+
+      expect(db.transaction).toHaveBeenCalledWith('rw', db.vaults, expect.any(Function));
     });
   });
 });

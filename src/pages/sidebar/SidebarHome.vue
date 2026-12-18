@@ -11,6 +11,7 @@ import PendingRequestList from '@/components/sidebar/PendingRequestList.vue';
 import RemoteSignerAuthNotice from '@/components/sidebar/RemoteSignerAuthNotice.vue';
 import SidebarSetup from '@/components/sidebar/SidebarSetup.vue';
 import SidebarUnlock from '@/components/sidebar/SidebarUnlock.vue';
+import SidebarVaultStatusError from '@/components/sidebar/SidebarVaultStatusError.vue';
 import SiteAccountNotice from '@/components/sidebar/SiteAccountNotice.vue';
 import { useActiveTab } from '@/composables/useActiveTab';
 import { useApprovalQueue } from '@/composables/useApprovalQueue';
@@ -44,9 +45,17 @@ const busy = ref(false);
  * says nothing about there being no vault at all. Without this distinction the panel fell through
  * to its unlock view and offered to unlock nothing (#158).
  */
-const showSetup = computed(() => !vaultStore.vaultExists);
+/**
+ * S21: whether there is a vault could not be read. It comes before everything else, set-up
+ * included, which would offer to create a vault over one that may be there (#485).
+ */
+const showStatusError = computed(() => vaultStore.vaultStatusUnknown);
 
-const showUnlock = computed(() => vaultStore.vaultExists && !vaultStore.isUnlocked);
+const showSetup = computed(() => !showStatusError.value && !vaultStore.vaultExists);
+
+const showUnlock = computed(
+  () => !showStatusError.value && vaultStore.vaultExists && !vaultStore.isUnlocked,
+);
 
 async function onDecide(id: string, approved: boolean, duration: ApprovalDuration): Promise<void> {
   busy.value = true;
@@ -124,6 +133,7 @@ const waitingRequest = computed(() => (isNotice(current.value) ? null : current.
  * same request keeps its key and so keeps the user where they are.
  */
 const viewKey = computed(() => {
+  if (showStatusError.value) return 'status-error';
   if (showSetup.value) return 'setup';
   if (showUnlock.value) return 'unlock';
   if (current.value) return `request:${current.value.id}`;
@@ -179,11 +189,14 @@ onMounted(async () => {
       approved, so it sits above whatever the panel shows next, and loads nothing remote (D13).
     -->
     <RemoteSignerAuthNotice
-      v-if="!showSetup && !showUnlock && authChallenges.length > 0"
+      v-if="!showStatusError && !showSetup && !showUnlock && authChallenges.length > 0"
       :challenges="authChallenges"
     />
 
-    <SidebarSetup v-if="showSetup" />
+    <!-- S21. The vault could not be read, so neither set-up nor anything after it is offered (#485). -->
+    <SidebarVaultStatusError v-if="showStatusError" />
+
+    <SidebarSetup v-else-if="showSetup" />
 
     <!-- Unlock takes precedence over everything else, and names any waiting request (S5, S15). -->
     <SidebarUnlock

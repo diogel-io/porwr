@@ -4,13 +4,18 @@ import { ErrorCode } from '@/types/error-codes.d';
 
 /**
  * Why a vault import did not happen. Each one leaves the current vault untouched, and with no vault
- * yet, as on the panel's first-run restore (#482), creates none.
+ * yet, as on the panel's first-run restore (#482), creates none. `vaultExists` is a restore that
+ * was not allowed to replace a vault and found one there (#485).
  */
-export type VaultImportFailure = 'invalidFile' | 'wrongPassword' | 'failed';
+export type VaultImportFailure = 'invalidFile' | 'wrongPassword' | 'vaultExists' | 'failed';
+
+export interface VaultImportOptions {
+  /** Write over a vault that is already there. Only Keys > Restore vault passes it (#485). */
+  readonly replaceExisting?: boolean;
+}
 
 export type VaultImportResult =
-  | { readonly success: true }
-  | { readonly success: false; readonly reason: VaultImportFailure };
+  { readonly success: true } | { readonly success: false; readonly reason: VaultImportFailure };
 
 /** The text of a chosen file. Read with `FileReader`, which every surface Porwr runs in provides. */
 const readFileText = (file: File): Promise<string> =>
@@ -46,10 +51,15 @@ export function useVaultManagement() {
   }
 
   /**
-   * Replaces the vault with the backup in `file`, once the background has proven `password` opens
-   * it (#313). Resolves to what happened so the Import vault page can say so in place.
+   * Restores the vault from the backup in `file`, once the background has proven `password` opens
+   * it (#313). A vault already there is replaced only with `replaceExisting` (#485). Resolves to
+   * what happened so the page can say so in place.
    */
-  async function importVaultFromFile(file: File, password: string): Promise<VaultImportResult> {
+  async function importVaultFromFile(
+    file: File,
+    password: string,
+    options: VaultImportOptions = {},
+  ): Promise<VaultImportResult> {
     let encryptedData: unknown;
     try {
       encryptedData = (JSON.parse(await readFileText(file)) as { encryptedData?: unknown })
@@ -62,8 +72,11 @@ export function useVaultManagement() {
     }
 
     try {
-      const result = await importVault(encryptedData, password);
+      const result = await importVault(encryptedData, password, options.replaceExisting === true);
       if (result.success) return { success: true };
+      if (result.code === ErrorCode.VLT_ALREADY_EXISTS) {
+        return { success: false, reason: 'vaultExists' };
+      }
       if (result.code === ErrorCode.VLT_INVALID_PASSWORD) {
         return { success: false, reason: 'wrongPassword' };
       }

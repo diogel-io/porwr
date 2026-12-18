@@ -3,7 +3,11 @@ import { mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import enUS from '@/i18n/en-US';
 
-const state = vi.hoisted(() => ({ vaultExists: true, isUnlocked: true }));
+const state = vi.hoisted(() => ({
+  vaultExists: true,
+  isUnlocked: true,
+  vaultStatusUnknown: false,
+}));
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
@@ -14,6 +18,9 @@ vi.mock('@/stores/vault-store', () => ({
     },
     get isUnlocked() {
       return state.isUnlocked;
+    },
+    get vaultStatusUnknown() {
+      return state.vaultStatusUnknown;
     },
   }),
 }));
@@ -79,6 +86,7 @@ const mountPage = async () => {
         CurrentRequest: true,
         PendingRequestList: true,
         SidebarUnlock: { template: '<div class="sidebar-unlock" />' },
+        SidebarVaultStatusError: { template: '<div class="sidebar-vault-status-error" />' },
       },
     },
   });
@@ -89,6 +97,7 @@ describe('SidebarHome body precedence', () => {
     vi.clearAllMocks();
     state.vaultExists = true;
     state.isUnlocked = true;
+    state.vaultStatusUnknown = false;
     accounts.activeKey = undefined;
     accounts.storedKeys = new Set();
     accounts.hydration = 'ready';
@@ -112,6 +121,30 @@ describe('SidebarHome body precedence', () => {
       const wrapper = await mountPage();
 
       expect(wrapper.find('.sidebar-unlock').exists()).toBe(false);
+    });
+  });
+
+  // #485: a failed read used to look like a first run, and offered set-up over an existing vault.
+  describe('when whether a vault exists could not be read (S21)', () => {
+    beforeEach(() => {
+      state.vaultStatusUnknown = true;
+    });
+
+    it.each([
+      ['no vault was known', false, false],
+      ['a locked vault was known', true, false],
+      ['an unlocked vault was known', true, true],
+    ])('shows the error instead of anything else when %s', async (_case, exists, unlocked) => {
+      state.vaultExists = exists;
+      state.isUnlocked = unlocked;
+
+      const wrapper = await mountPage();
+
+      expect(wrapper.find('.sidebar-vault-status-error').exists()).toBe(true);
+      expect(wrapper.find('.sidebar-setup').exists()).toBe(false);
+      expect(wrapper.find('.sidebar-unlock').exists()).toBe(false);
+      expect(wrapper.find('.sidebar-home__account').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('account.noActiveAccount');
     });
   });
 

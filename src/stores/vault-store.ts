@@ -3,7 +3,7 @@ import { logService, LogLevel } from '@/services/log-service';
 import { storageService, VAULT_UNLOCKED } from '@/services/storage-service';
 import {
   createVault as createVaultBex,
-  hasVault as hasVaultBex,
+  getVaultPresence,
   lockVault as lockVaultBex,
   unlockVault as unlockVaultBex,
 } from '@/services/vault-service';
@@ -12,6 +12,11 @@ const useVaultStore = defineStore('vault', {
   state: () => ({
     isUnlocked: false,
     vaultExists: false,
+    /**
+     * The last vault check could not tell whether there is a vault (#485). `vaultExists` then keeps
+     * its previous value, and surfaces show an error with a retry instead of offering set-up.
+     */
+    vaultStatusUnknown: false,
     isLoading: false,
     lastLockReason: null as 'manual' | 'inactivity' | 'background' | null,
   }),
@@ -29,16 +34,26 @@ const useVaultStore = defineStore('vault', {
       });
     },
 
+    /**
+     * Reads whether there is a vault and whether it is unlocked. A read that cannot answer leaves
+     * both as they were and sets `vaultStatusUnknown`; it is never taken to mean "no vault" (#485).
+     */
     async checkVaultStatus() {
       try {
-        const [exists, unlocked] = await Promise.all([
-          hasVaultBex(),
+        const [presence, unlocked] = await Promise.all([
+          getVaultPresence(),
           storageService.get<boolean>(VAULT_UNLOCKED, 'session'),
         ]);
 
-        this.vaultExists = !!exists;
+        if (presence === 'unknown') {
+          this.vaultStatusUnknown = true;
+          return;
+        }
+        this.vaultExists = presence === 'present';
         this.isUnlocked = !!unlocked;
+        this.vaultStatusUnknown = false;
       } catch (error: unknown) {
+        this.vaultStatusUnknown = true;
         logService.log(LogLevel.ERROR, '[VaultStore] Failed to refresh vault status', {
           error: error instanceof Error ? error.message : String(error),
         });
@@ -75,6 +90,7 @@ const useVaultStore = defineStore('vault', {
       if (result.success) {
         this.vaultExists = true;
         this.isUnlocked = true;
+        this.vaultStatusUnknown = false;
         return { success: true };
       }
       return {

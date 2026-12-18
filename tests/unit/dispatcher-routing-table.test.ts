@@ -437,7 +437,7 @@ const cases: Case[] = [
     name: 'handleVaultImport',
     resolves: { success: true },
     expected: { success: true },
-    expectArgs: [{ encryptedData: 'enc', password: 'pw' }, ORIGIN],
+    expectArgs: [{ encryptedData: 'enc', password: 'pw', replaceExisting: false }, ORIGIN],
   },
   {
     action: 'blossom.upload',
@@ -876,9 +876,33 @@ describe('dispatcher decisions that are not pass-through', () => {
       ),
     ).resolves.toEqual({ success: true });
     expect(vault.handleVaultImport).toHaveBeenCalledWith(
-      { encryptedData: 'enc', password: 'pw' },
+      { encryptedData: 'enc', password: 'pw', replaceExisting: false },
       ORIGIN,
     );
+  });
+
+  it('passes replaceExisting through only when it is literally true (#485)', async () => {
+    vi.mocked(vault.handleVaultImport).mockResolvedValue({ success: true } as never);
+    const send = (replaceExisting: unknown) =>
+      dispatchMessage(
+        'vault.import',
+        { encryptedData: 'enc', password: 'pw', replaceExisting } as never,
+        ORIGIN,
+      );
+
+    await send(true);
+    expect(vault.handleVaultImport).toHaveBeenLastCalledWith(
+      expect.objectContaining({ replaceExisting: true }),
+      ORIGIN,
+    );
+
+    for (const notTrue of ['true', 1, {}, null, undefined, false]) {
+      await send(notTrue);
+      expect(vault.handleVaultImport).toHaveBeenLastCalledWith(
+        expect.objectContaining({ replaceExisting: false }),
+        ORIGIN,
+      );
+    }
   });
 
   it('passes a wrong-password refusal back with its code (#313)', async () => {

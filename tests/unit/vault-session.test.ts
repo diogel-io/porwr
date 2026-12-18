@@ -31,6 +31,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/services/database', () => ({
   db: {
+    // Dexie runs the callback inside the transaction; the mock just runs it (#485).
+    transaction: (_mode: string, _table: unknown, run: () => Promise<unknown>) => run(),
     vaults: {
       get: (id: string) => Promise.resolve(state.vaults.get(id)),
       put: (row: { id: string; encryptedData: string; createdAt: string }) => {
@@ -170,6 +172,8 @@ describe('keeping the vault unlocked (#245)', () => {
     await overdue.restoreVaultState(() => Promise.resolve(true));
     expect(onOverdue).toHaveBeenCalledTimes(1);
 
+    // A create never writes over a vault (#485), so the second one starts from an empty table.
+    state.vaults.clear();
     await (await freshWorker()).createNewVault(PASSWORD, DATA);
     const restored = await freshWorker();
     const onRestored = vi.fn();
@@ -318,7 +322,7 @@ describe('keeping the vault unlocked (#245)', () => {
       encryptedVault: string;
     };
 
-    await vault.importVault(encryptedVault, PASSWORD);
+    await vault.importVault(encryptedVault, PASSWORD, true);
     expect(state.vaultSession.size).toBe(0);
     expect(state.session.size).toBe(0);
   });
@@ -448,6 +452,8 @@ describe('keeping the vault unlocked (#245)', () => {
     const vault = await freshWorker();
     const restoring = vault.restoreVaultState(() => held);
 
+    // A create never writes over a vault (#485); this one stands in for a first create.
+    state.vaults.clear();
     const creating = vault.createNewVault(PASSWORD, DATA);
     await vault.lockVault();
     release();

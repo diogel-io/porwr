@@ -25,7 +25,11 @@ vi.mock('@/services/vault-service', () => ({
 
 interface HarnessVm {
   exportVaultBackup: () => Promise<VaultBackupSaveResult>;
-  importVaultFromFile: (file: File, password: string) => Promise<VaultImportResult>;
+  importVaultFromFile: (
+    file: File,
+    password: string,
+    options?: { replaceExisting?: boolean },
+  ) => Promise<VaultImportResult>;
 }
 
 const TestHarness = defineComponent({
@@ -106,7 +110,29 @@ describe('useVaultManagement', () => {
 
       await expect(importFrom(backup('v2:abc'), 'secret')).resolves.toEqual({ success: true });
 
-      expect(testState.importVaultMock).toHaveBeenCalledWith('v2:abc', 'secret');
+      expect(testState.importVaultMock).toHaveBeenCalledWith('v2:abc', 'secret', false);
+    });
+
+    it('asks to replace a vault only when the caller says so (#485)', async () => {
+      testState.importVaultMock.mockResolvedValue({ success: true });
+      const vm = mount(TestHarness).vm as unknown as HarnessVm;
+
+      await vm.importVaultFromFile(backup('v2:abc'), 'pw', { replaceExisting: true });
+
+      expect(testState.importVaultMock).toHaveBeenLastCalledWith('v2:abc', 'pw', true);
+    });
+
+    it('reports a vault already there when the background refuses to replace it (#485)', async () => {
+      testState.importVaultMock.mockResolvedValue({
+        success: false,
+        error: 'A vault already exists',
+        code: 'VLT_ALREADY_EXISTS',
+      });
+
+      await expect(importFrom(backup('v2:abc'))).resolves.toEqual({
+        success: false,
+        reason: 'vaultExists',
+      });
     });
 
     it('reports a wrong password when the background refuses it', async () => {

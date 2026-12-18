@@ -10,6 +10,7 @@ export enum ErrorCode {
   VLT_INVALID_PASSWORD = 'VLT_INVALID_PASSWORD',
   VLT_CORRUPTED = 'VLT_CORRUPTED',
   VLT_SESSION_EXPIRED = 'VLT_SESSION_EXPIRED',
+  VLT_ALREADY_EXISTS = 'VLT_ALREADY_EXISTS',
 
   // Permission errors (PER prefix)
   PER_DENIED = 'PER_DENIED',
@@ -72,6 +73,10 @@ export const ERROR_METADATA: Record<ErrorCode, Omit<ErrorMetadata, 'code'>> = {
   [ErrorCode.VLT_SESSION_EXPIRED]: {
     severity: ErrorSeverity.INFO,
     userAction: 'Your session expired. Please unlock again',
+  },
+  [ErrorCode.VLT_ALREADY_EXISTS]: {
+    severity: ErrorSeverity.WARNING,
+    userAction: 'Nothing was changed. Unlock your vault with its password',
   },
   [ErrorCode.PER_DENIED]: {
     severity: ErrorSeverity.INFO,

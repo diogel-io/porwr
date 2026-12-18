@@ -14,7 +14,12 @@ const testState = vi.hoisted(() => ({
     create: vi.fn(),
     unlock: vi.fn(),
     lock: vi.fn(async () => undefined),
+    checkVaultStatus: vi.fn(async () => undefined),
   },
+}));
+
+vi.mock('vue-i18n', () => ({
+  useI18n: () => ({ t: (key: string) => key }),
 }));
 
 vi.mock('quasar', async (importOriginal) => {
@@ -142,6 +147,31 @@ describe('useVault', () => {
       expect(testState.notifyMock).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'negative' }),
       );
+      expect(testState.pushMock).not.toHaveBeenCalled();
+    });
+
+    // #485: a vault was made elsewhere after this surface last looked, and the background kept it.
+    it('moves on to unlocking when the background refuses to write over a vault', async () => {
+      testState.vaultStore.create.mockResolvedValue({
+        success: false,
+        error: 'A vault already exists',
+        errorCode: 'VLT_ALREADY_EXISTS',
+      });
+      const wrapper = mount(TestHarness);
+      const vm = wrapper.vm as unknown as HarnessVm;
+      vm.password = 'longenough1';
+      vm.confirmPassword = 'longenough1';
+
+      await vm.handleCreate();
+
+      expect(testState.vaultStore.checkVaultStatus).toHaveBeenCalledTimes(1);
+      expect(testState.notifyMock).toHaveBeenCalledWith({
+        type: 'warning',
+        message: 'vault.alreadyExists',
+      });
+      expect(vm.loginError).toBe('');
+      expect(vm.password).toBe('');
+      expect(vm.confirmPassword).toBe('');
       expect(testState.pushMock).not.toHaveBeenCalled();
     });
   });

@@ -293,17 +293,68 @@ async function startLocked(): Promise<void> {
   }
 }
 
+/** The one vault row. */
+const VAULT_ID = 'master';
+
+/** A create or a restore that found a vault already there (#485). */
+class VaultExistsError extends Error {
+  constructor() {
+    super('A vault already exists');
+  }
+}
+
+const vaultAlreadyExists = () => ({
+  success: false as const,
+  error: 'A vault already exists',
+  errorCode: ErrorCode.VLT_ALREADY_EXISTS,
+});
+
+/**
+ * Writes the vault, unless one is there and `replaceExisting` is false. The check and the write run
+ * in one transaction, so a vault written in between is never overwritten (#485). Resolves to whether
+ * the vault was written.
+ *
+ * Nothing slow may be awaited in here: a Dexie transaction ends once it waits on anything but its
+ * own tables, so the encryption has to be done before this is called.
+ */
+async function writeVault(encryptedData: string, replaceExisting: boolean): Promise<boolean> {
+  return db.transaction('rw', db.vaults, async () => {
+    if (!replaceExisting && (await db.vaults.get(VAULT_ID))) return false;
+    await db.vaults.put({ id: VAULT_ID, encryptedData, createdAt: new Date().toISOString() });
+    return true;
+  });
+}
+
 /**
  * Create the vault and leave it unlocked.
  *
  * A lock requested while this runs wins, as it does for an unlock (porwr#385): the vault is still
  * written, since the user did create it and it opens with their password, but it is left locked.
+ *
+ * It never writes over a vault that is already there (#485). A surface that read "no vault" from a
+ * failed or stale check would otherwise replace the user's keys with an empty vault.
  */
 export async function createNewVault(password: string, vaultData: unknown) {
   // Taken before the first await, so a lock requested after this call began is seen.
   const locksBefore = lockCount;
   // A restore still running at worker start-up finishes first (see `restoring`).
   await restoring;
+
+  // Checked before any key is derived, so a refused create leaves an existing vault exactly as it
+  // was, unlocked included. A failed read refuses too: not knowing is not the same as no vault.
+  try {
+    if (await db.vaults.get(VAULT_ID)) return vaultAlreadyExists();
+  } catch (error: unknown) {
+    logService.log(LogLevel.ERROR, '[Vault] Failed to check for an existing vault', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {
+      success: false,
+      error: 'Failed to check for an existing vault',
+      errorCode: ErrorCode.GEN_UNKNOWN,
+    };
+  }
+
   try {
     const { key, salt } = await deriveNewKey(password);
     const encryptedVault = await encryptWithKey(vaultData, key, salt);
@@ -322,16 +373,15 @@ export async function createNewVault(password: string, vaultData: unknown) {
       }
     }
 
-    await db.vaults.put({
-      id: 'master',
-      encryptedData: encryptedVault,
-      createdAt: new Date().toISOString(),
-    });
+    // A vault written since the check above, by another create or a restore, is kept. The
+    // session saved for this one is cleared below, which leaves that vault locked.
+    if (!(await writeVault(encryptedVault, false))) throw new VaultExistsError();
 
     return { success: true, encryptedVault };
   } catch (error: unknown) {
     clearVaultKey();
     await clearSession();
+    if (error instanceof VaultExistsError) return vaultAlreadyExists();
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Failed to create vault',
@@ -482,8 +532,16 @@ const isPorwrVault = (vaultData: unknown): boolean =>
  * that is not a Porwr vault, or a failed write leaves the current vault and its unlock session as
  * they were. Only a successful write locks the vault, through `lockVault`, so anything holding the
  * old vault's material drops it too.
+ *
+ * An existing vault is replaced only with `replaceExisting`, which Keys > Restore vault sends and
+ * the panel's first-run restore does not (#485). Without it, a vault already there is refused with
+ * `VLT_ALREADY_EXISTS`. The flag stops a mistake, not a compromised Porwr page, which could send it.
  */
-export async function importVault(encryptedData: string, password: string) {
+export async function importVault(
+  encryptedData: string,
+  password: string,
+  replaceExisting = false,
+) {
   // A restore still running at worker start-up finishes first (see `restoring`).
   await restoring;
   try {
@@ -515,11 +573,8 @@ export async function importVault(encryptedData: string, password: string) {
       };
     }
 
-    await db.vaults.put({
-      id: 'master',
-      encryptedData,
-      createdAt: new Date().toISOString(),
-    });
+    // Refused, nothing is written and nothing is locked: the vault that is there stays as it was.
+    if (!(await writeVault(encryptedData, replaceExisting))) return vaultAlreadyExists();
 
     await lockVault();
 
