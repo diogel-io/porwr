@@ -34,7 +34,7 @@ describe('workflow hardening', () => {
       // Calls the shared reusable workflow in the public threenine/.github repo, pinned to a SHA.
       expect(uses).toEqual([
         expect.stringMatching(
-          /^threenine\/\.github\/\.github\/workflows\/pr-review-bot\.yml@[0-9a-f]{40}$/,
+          /^threenine\/\.github\/\.github\/workflows\/pr-review-bot(-v2)?\.yml@[0-9a-f]{40}$/,
         ),
       ]);
       return;

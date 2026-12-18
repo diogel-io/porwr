@@ -27,7 +27,8 @@ import {
 import { getSiteAccount, switchSiteToActiveAccount } from './services/site-account';
 import { createPubkey } from '@/types/pubkey';
 import { ErrorCode } from '@/types/error-codes.d';
-import { handleBlossomUpload } from './handlers/blossom-handler';
+import { handleBlossomList, handleBlossomUpload } from './handlers/blossom-handler';
+import { isBlossomListErrorCode } from '@/services/blossom-blobs';
 import {
   handleRelayBrowserList,
   handleRelayBrowserGetStatus,
@@ -406,6 +407,32 @@ export async function dispatchMessage<K extends BridgeAction>(
         return { success: true, url: result.data } as unknown as BridgeResponsePayload<K>;
       }
       return { success: false, error: result.error } as unknown as BridgeResponsePayload<K>;
+    }
+
+    case 'blossom.list': {
+      const listPayload = payload as BridgeRequestMap['blossom.list'];
+      const result = await handleBlossomList(
+        {
+          blossomServer:
+            typeof listPayload.blossomServer === 'string' ? listPayload.blossomServer : '',
+          accountPubkey:
+            typeof listPayload.accountPubkey === 'string' ? listPayload.accountPubkey : '',
+          ...(typeof listPayload.cursor === 'string' ? { cursor: listPayload.cursor } : {}),
+        },
+        origin,
+      );
+      if (result.success) {
+        return {
+          success: true,
+          blobs: result.data.blobs,
+          ...(result.data.nextCursor ? { nextCursor: result.data.nextCursor } : {}),
+        } as unknown as BridgeResponsePayload<K>;
+      }
+      // A code only: the server's own words never reach the page (porwr#370).
+      return {
+        success: false,
+        code: isBlossomListErrorCode(result.code) ? result.code : 'failed',
+      } as unknown as BridgeResponsePayload<K>;
     }
 
     case 'activity.mark': {

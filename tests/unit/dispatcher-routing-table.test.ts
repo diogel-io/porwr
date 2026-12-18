@@ -56,7 +56,10 @@ vi.mock('@/../src-bex/services/site-account', () => ({
   getSiteAccount: vi.fn(),
   switchSiteToActiveAccount: vi.fn(),
 }));
-vi.mock('@/../src-bex/handlers/blossom-handler', () => ({ handleBlossomUpload: vi.fn() }));
+vi.mock('@/../src-bex/handlers/blossom-handler', () => ({
+  handleBlossomUpload: vi.fn(),
+  handleBlossomList: vi.fn(),
+}));
 // Naming waiting requests is the approval flow's; here it is enough to see it run first.
 vi.mock('@/../src-bex/services/approval-flow', () => ({ nameWaitingRequests: vi.fn() }));
 vi.mock('@/../src-bex/handlers/nip04', () => ({
@@ -445,6 +448,15 @@ const cases: Case[] = [
     expected: { success: true, url: 'https://cdn.example/x' },
   },
   {
+    action: 'blossom.list',
+    payload: { blossomServer: 's', accountPubkey: 'p', cursor: 'c' },
+    handler: vi.mocked(blossom.handleBlossomList),
+    name: 'handleBlossomList',
+    resolves: ok({ blobs: [], nextCursor: 'n' }),
+    expected: { success: true, blobs: [], nextCursor: 'n' },
+    expectArgs: [{ blossomServer: 's', accountPubkey: 'p', cursor: 'c' }, ORIGIN],
+  },
+  {
     action: 'relay.browser.list',
     handler: vi.mocked(relays.handleRelayBrowserList),
     name: 'handleRelayBrowserList',
@@ -732,6 +744,26 @@ describe('every declared action reaches its own handler', () => {
 });
 
 describe('dispatcher decisions that are not pass-through', () => {
+  it('answers a failed Blossom list with its code only, never the handler text (porwr#483)', async () => {
+    vi.mocked(blossom.handleBlossomList).mockResolvedValueOnce({
+      success: false,
+      error: 'server said something',
+      code: 'refused',
+    });
+    await expect(
+      dispatchMessage('blossom.list', { blossomServer: 's', accountPubkey: 'p' } as never, ''),
+    ).resolves.toEqual({ success: false, code: 'refused' });
+
+    vi.mocked(blossom.handleBlossomList).mockResolvedValueOnce({
+      success: false,
+      error: 'odd',
+      code: 'not-a-list-code',
+    });
+    await expect(
+      dispatchMessage('blossom.list', { blossomServer: 's', accountPubkey: 'p' } as never, ''),
+    ).resolves.toEqual({ success: false, code: 'failed' });
+  });
+
   it('answers no sites, and disconnects nothing, for a missing or malformed account (#309)', async () => {
     for (const accountPubkey of [undefined, '', 'npub1x']) {
       await expect(dispatchMessage('sites.list', { accountPubkey } as never, '')).resolves.toEqual(
