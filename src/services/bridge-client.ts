@@ -55,6 +55,14 @@ const REMOTE_SIGNER_CALLS: ReadonlySet<BridgeAction> = new Set<BridgeAction>([
   'accounts.addRemote',
 ]);
 
+/**
+ * Listing an account's Blossom blobs (porwr#483) waits on the server up to 8 s, and twice when it
+ * asks for a signature. Under the default deadline a slow server would read as a background that
+ * stopped answering.
+ */
+const BLOSSOM_LIST_CALL_TIMEOUT_MS = 20_000;
+const BLOSSOM_CALLS: ReadonlySet<BridgeAction> = new Set<BridgeAction>(['blossom.list']);
+
 const timeoutFor = (type: BridgeAction): number =>
   SLOW_CALLS.has(type)
     ? SLOW_CALL_TIMEOUT_MS
@@ -62,7 +70,9 @@ const timeoutFor = (type: BridgeAction): number =>
       ? WALLET_CALL_TIMEOUT_MS
       : REMOTE_SIGNER_CALLS.has(type)
         ? REMOTE_SIGNER_CALL_TIMEOUT_MS
-        : CALL_TIMEOUT_MS;
+        : BLOSSOM_CALLS.has(type)
+          ? BLOSSOM_LIST_CALL_TIMEOUT_MS
+          : CALL_TIMEOUT_MS;
 const RETRY_DELAYS_MS = [100, 400];
 
 /**

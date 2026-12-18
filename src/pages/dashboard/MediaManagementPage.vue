@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import MediaGallery from '@/components/dashboard/MediaGallery.vue';
 import useAccountStore from '@/stores/account-store';
 import useSettingsStore from '@/stores/settings-store';
 import { normalizeBlossomServer, validateBlossomServerInput } from '@/services/blossom-server';
@@ -28,6 +29,12 @@ const listStatus = ref<'loading' | 'found' | 'not-found' | 'unreachable'>('loadi
 /** The servers of the account's published list, primary first. */
 const publishedServers = ref<string[]>([]);
 const serverInput = ref('');
+/**
+ * The server the gallery lists (porwr#483): the published primary, or the vault default when the
+ * account has none or its list could not be read, as an upload would use. Never the text being
+ * typed; it changes only when the list loads or a save succeeds.
+ */
+const savedServer = ref('');
 const saving = ref(false);
 const loading = computed(() => listStatus.value === 'loading');
 /** Set once the page is in the DOM, so the loading announcement is added to an existing region. */
@@ -59,6 +66,7 @@ let loadedPubkey: string | undefined;
 async function loadServerList(pubkey: string): Promise<void> {
   loadedPubkey = pubkey;
   listStatus.value = 'loading';
+  savedServer.value = '';
   let lookup: BlossomServerListLookup;
   try {
     await settingsStore.getSettings();
@@ -82,6 +90,7 @@ async function loadServerList(pubkey: string): Promise<void> {
     publishedServers.value = [];
     serverInput.value = vaultDefault();
   }
+  savedServer.value = serverInput.value;
   listStatus.value = lookup.status;
 }
 
@@ -115,6 +124,7 @@ async function saveServer(): Promise<void> {
     if (activeStoredKey.value?.id === account.id) {
       publishedServers.value = tags.map((tag) => tag[1] ?? '');
       serverInput.value = server;
+      savedServer.value = server;
       listStatus.value = 'found';
     }
     $q.notify({ type: 'positive', message: t('mediaManagement.saveSuccess') });
@@ -237,6 +247,17 @@ onMounted(async () => {
         <q-spinner color="grey-5" size="3em" />
         <div class="text-h6 text-grey-7 q-mt-md">{{ t('account.loading') }}</div>
       </div>
+    </q-card>
+
+    <!-- Its own card, so a gallery error never touches the field or Save above (porwr#483). -->
+    <q-card
+      v-if="activeStoredKey && !loading && savedServer"
+      class="dashboard-card media-management-page__card q-mt-md"
+      data-testid="media-gallery-card"
+    >
+      <q-card-section>
+        <MediaGallery :pubkey="activeStoredKey.id" :server="savedServer" />
+      </q-card-section>
     </q-card>
   </q-page>
 </template>

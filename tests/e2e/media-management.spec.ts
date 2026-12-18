@@ -1,10 +1,11 @@
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page, Request } from '@playwright/test';
 import { finalizeEvent, SimplePool, verifyEvent } from 'nostr-tools';
 import type { Event } from 'nostr-tools';
 import { hexToBytes } from '@noble/hashes/utils.js';
 
 import { expect, test } from './fixtures/relays';
 import { createVault, seedAccount, TEST_ACCOUNT } from './fixtures/vault';
+import { startEmptyRelay, useOnlyRelay, type EmptyRelay } from './fixtures/empty-relay';
 
 /**
  * Media Management edits the account's Blossom User Server List, kind 10063 (porwr#417).
@@ -123,5 +124,218 @@ test.describe('media management', () => {
       ['server', 'https://old.example'],
       ['server', 'https://mirror.example'],
     ]);
+  });
+});
+
+/**
+ * The gallery below the server field (porwr#483).
+ *
+ * The account's Blossom server is `blossom.porwr.test`, a host that does not exist. Every request to
+ * it, the background's `GET /list` and the page's thumbnails alike, is caught and answered here,
+ * so the record is exactly what Porwr asked the server for and nothing leaves the machine.
+ *
+ * The account has published no server list: its only relay is an empty one, which needs nothing
+ * installed, so the gallery lists from the vault's Blossom setting until Save publishes another.
+ */
+const BLOSSOM = 'https://blossom.porwr.test';
+const OTHER_BLOSSOM = 'https://other.porwr.test';
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const hash = (n: number) => n.toString(16).padStart(64, '0');
+/** Blob `n`, uploaded `n` minutes after a fixed time, so a higher `n` is newer. */
+const descriptor = (n: number, type = 'image/png') => ({
+  url: `https://cdn.elsewhere.test/${hash(n)}.png`,
+  sha256: hash(n),
+  size: 2048,
+  type,
+  uploaded: 1_765_500_000 + n * 60,
+});
+
+interface BlossomStub {
+  /** Every request to the stubbed hosts, in order. */
+  requests: Request[];
+}
+
+/**
+ * Answers `GET /list/<pubkey>` on `host` with `list`, or with `listStatus`, and every other path
+ * with a one-pixel PNG. With `requireAuth`, an unsigned list request gets 401 first, as a server
+ * that protects its list does.
+ */
+async function stubBlossom(
+  context: BrowserContext,
+  host: string,
+  options: { list?: unknown[]; listStatus?: number; requireAuth?: boolean },
+  stub: BlossomStub = { requests: [] },
+): Promise<BlossomStub> {
+  await context.route(`${host}/**`, async (route) => {
+    const request = route.request();
+    stub.requests.push(request);
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/list/')) {
+      if (options.requireAuth && !(await request.headerValue('authorization'))) {
+        return route.fulfill({ status: 401, body: 'auth required' });
+      }
+      if (options.listStatus) return route.fulfill({ status: options.listStatus, body: 'nope' });
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(options.list ?? []),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      headers: { 'cache-control': 'no-store' },
+      body: PNG,
+    });
+  });
+  return stub;
+}
+
+/** Opens the Media page for the test account, with `server` as the vault's Blossom setting. */
+async function openGallery(page: Page, relay: EmptyRelay, server = BLOSSOM): Promise<void> {
+  await createVault(page);
+  await useOnlyRelay(page, relay);
+  await page.evaluate((url) => chrome.storage.local.set({ 'nostr:blossom-server': url }), server);
+  await seedAccount(page);
+  const mediaPage = page.url().replace(/#.*$/, '#/media');
+  await page.goto('about:blank');
+  await page.goto(mediaPage);
+}
+
+const listRequests = (stub: BlossomStub) =>
+  stub.requests.filter((request) => new URL(request.url()).pathname.startsWith('/list/'));
+
+test.describe('media gallery', () => {
+  let relay: EmptyRelay;
+
+  test.beforeEach(async () => {
+    relay = await startEmptyRelay();
+  });
+
+  test.afterEach(async () => {
+    await relay.close();
+  });
+
+  test('pages 13 images 12 at a time, newest first, loading each from the configured server', async ({
+    openPage,
+  }) => {
+    const page = await openPage('/login');
+    const stub = await stubBlossom(page.context(), BLOSSOM, {
+      list: [
+        ...Array.from({ length: 13 }, (_, i) => descriptor(i + 1)),
+        descriptor(20, 'application/pdf'),
+      ],
+    });
+    await openGallery(page, relay);
+
+    const gallery = page.getByTestId('media-gallery');
+    const thumbnails = gallery.getByRole('listitem').getByRole('img');
+    const status = gallery.getByRole('status');
+    await expect(thumbnails).toHaveCount(12, { timeout: 10_000 });
+    await expect(status).toHaveText('Page 1');
+    await expect(gallery).toContainText('Images this account has on blossom.porwr.test');
+    await expect(thumbnails.first()).toHaveAttribute('src', `${BLOSSOM}/${hash(13)}`);
+    await expect(thumbnails.first()).toHaveAttribute('alt', /^Image uploaded .+, PNG, 2 KB$/);
+    // View only: no link and nothing to press among the thumbnails.
+    await expect(gallery.getByRole('list').getByRole('link')).toHaveCount(0);
+    await expect(gallery.getByRole('list').getByRole('button')).toHaveCount(0);
+
+    const previous = gallery.getByRole('button', { name: 'Previous' });
+    const next = gallery.getByRole('button', { name: 'Next' });
+    await expect(previous).toBeDisabled();
+    await next.focus();
+    await page.keyboard.press('Enter');
+    await expect(status).toHaveText('Page 2');
+    await expect(thumbnails).toHaveCount(1);
+    await expect(thumbnails.first()).toHaveAttribute('src', `${BLOSSOM}/${hash(1)}`);
+    await expect(next).toBeDisabled();
+
+    await previous.click();
+    await expect(status).toHaveText('Page 1');
+    await expect(thumbnails).toHaveCount(12);
+
+    // One unsigned list request, from the background, for this account.
+    const lists = listRequests(stub);
+    expect(lists).toHaveLength(1);
+    expect(lists[0]!.url()).toBe(`${BLOSSOM}/list/${TEST_ACCOUNT.pubkey}?limit=100`);
+    expect(await lists[0]!.headerValue('authorization')).toBeNull();
+    // The thumbnails came from the configured server, never the descriptor's own url, and the
+    // non-image was never fetched.
+    const fetched = stub.requests.map((request) => request.url());
+    expect(fetched).not.toContain(`${BLOSSOM}/${hash(20)}`);
+    for (const url of fetched) expect(url.startsWith(`${BLOSSOM}/`)).toBe(true);
+  });
+
+  test('signs a list token only when the server asks for one', async ({ openPage }) => {
+    const page = await openPage('/login');
+    const stub = await stubBlossom(page.context(), BLOSSOM, {
+      list: [descriptor(1)],
+      requireAuth: true,
+    });
+    await openGallery(page, relay);
+
+    await expect(page.getByTestId('media-gallery').getByRole('img')).toHaveCount(1, {
+      timeout: 10_000,
+    });
+
+    const lists = listRequests(stub);
+    expect(lists).toHaveLength(2);
+    expect(await lists[0]!.headerValue('authorization')).toBeNull();
+    const header = (await lists[1]!.headerValue('authorization')) ?? '';
+    expect(header.startsWith('Nostr ')).toBe(true);
+    const token = JSON.parse(Buffer.from(header.slice(6), 'base64').toString('utf8')) as Event;
+    expect(verifyEvent(token)).toBe(true);
+    expect(token.kind).toBe(24242);
+    expect(token.pubkey).toBe(TEST_ACCOUNT.pubkey);
+    expect(token.tags).toContainEqual(['t', 'list']);
+    expect(token.tags).toContainEqual(['server', 'blossom.porwr.test']);
+    const expiration = Number(token.tags.find(([name]) => name === 'expiration')?.[1]);
+    expect(expiration - token.created_at).toBe(300);
+  });
+
+  test('shows an empty state for an account with no images', async ({ openPage }) => {
+    const page = await openPage('/login');
+    await stubBlossom(page.context(), BLOSSOM, { list: [descriptor(1, 'video/mp4')] });
+    await openGallery(page, relay);
+
+    const gallery = page.getByTestId('media-gallery');
+    await expect(gallery.getByRole('status')).toHaveText(
+      'No images yet. Images you upload to this server will appear here.',
+      { timeout: 10_000 },
+    );
+    await expect(gallery.getByRole('img')).toHaveCount(0);
+  });
+
+  test('explains a server that cannot list, keeps Save working, and reloads for the new server', async ({
+    openPage,
+  }) => {
+    const page = await openPage('/login');
+    const context = page.context();
+    await stubBlossom(context, BLOSSOM, { listStatus: 404 });
+    const other = await stubBlossom(context, OTHER_BLOSSOM, { list: [descriptor(7)] });
+    await openGallery(page, relay);
+
+    const gallery = page.getByTestId('media-gallery');
+    await expect(gallery.getByRole('status')).toHaveText(
+      'This server does not offer a list of your images.',
+      { timeout: 10_000 },
+    );
+
+    const card = page.getByTestId('blossom-server-card');
+    const field = card.getByLabel('Blossom Server URL', { exact: true });
+    await expect(field).toBeEnabled();
+    await field.fill(OTHER_BLOSSOM);
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Blossom server saved')).toBeVisible({ timeout: 5_000 });
+
+    // The gallery follows the saved server, and nothing from the old one remains.
+    await expect(gallery).toContainText('other.porwr.test');
+    await expect(gallery.getByRole('img')).toHaveCount(1, { timeout: 10_000 });
+    await expect(gallery.getByRole('img')).toHaveAttribute('src', `${OTHER_BLOSSOM}/${hash(7)}`);
+    expect(listRequests(other)).toHaveLength(1);
   });
 });
