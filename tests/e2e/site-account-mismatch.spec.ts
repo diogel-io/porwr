@@ -94,11 +94,18 @@ test.describe('a site connected as an account that is not the active one', () =>
     expect(await publicKeyAnswer(site)).toMatchObject({ error: expect.any(String) });
     await expect(panel.locator('.current-request')).toHaveCount(0, { timeout: 25_000 });
 
-    const moved = await setup.evaluate(
-      (origin) => chrome.runtime.sendMessage({ type: 'sites.binding', payload: { origin } }),
-      SITE,
-    );
-    expect(moved).toMatchObject({ boundPubkey: SECOND_ACCOUNT.pubkey, mismatch: false });
+    // The panel rejects first and only then moves the site, so the request leaves the panel before
+    // the move lands. Wait for the binding to change rather than reading it once.
+    await expect
+      .poll(
+        () =>
+          setup.evaluate(
+            (origin) => chrome.runtime.sendMessage({ type: 'sites.binding', payload: { origin } }),
+            SITE,
+          ),
+        { timeout: 10_000 },
+      )
+      .toMatchObject({ boundPubkey: SECOND_ACCOUNT.pubkey, mismatch: false });
 
     // The site's next request comes from the active account.
     await askForPublicKey(site);
