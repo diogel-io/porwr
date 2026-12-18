@@ -365,6 +365,10 @@ test.describe('Blossom server list explanation (porwr#489)', () => {
     const panel = page.locator('.card-notice__panel');
 
     await expect(card.getByTestId('blossom-server-not-published')).toBeVisible({ timeout: 6_000 });
+    // The card has its own heading, apart from the field label (porwr#490).
+    await expect(
+      card.getByRole('heading', { level: 2, name: 'Blossom Media Server Configuration' }),
+    ).toBeVisible();
     await expect(info).toBeVisible();
     await expect(info).toHaveAccessibleName('About your Blossom server list');
     await expect(info).toHaveAccessibleDescription(
