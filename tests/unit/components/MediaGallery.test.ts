@@ -303,3 +303,23 @@ describe('MediaGallery', () => {
     });
   });
 });
+
+describe('MediaGallery heading (porwr#495)', () => {
+  it('heads the card with the title string and shows no hint under it', async () => {
+    const wrapper = await mountGallery();
+
+    expect(wrapper.find('h2').text()).toBe('mediaManagement.gallery.title');
+    expect(wrapper.find('[data-testid="media-gallery-caption"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('mediaManagement.gallery.caption');
+  });
+
+  it('names the thumbnail list with the heading string', async () => {
+    mocks.listBlossomBlobs.mockResolvedValue(page(images(1, 3)));
+
+    const wrapper = await mountGallery();
+
+    expect(wrapper.find('[data-testid="media-gallery-grid"]').attributes('aria-label')).toBe(
+      'mediaManagement.gallery.title',
+    );
+  });
+});
