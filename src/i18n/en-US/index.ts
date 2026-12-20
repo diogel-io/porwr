@@ -688,8 +688,7 @@ export default {
     saveAnyway: 'Save anyway',
     cancel: 'Cancel',
     gallery: {
-      title: 'Your images',
-      caption: 'Images this account has on {server}, newest first.',
+      title: 'Media',
       loading: 'Loading your images…',
       empty: 'No images yet. Images you upload to this server will appear here.',
       page: 'Page {page}',

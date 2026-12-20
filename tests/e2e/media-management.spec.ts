@@ -242,7 +242,14 @@ test.describe('media gallery', () => {
     const status = gallery.getByRole('status');
     await expect(thumbnails).toHaveCount(12, { timeout: 10_000 });
     await expect(status).toHaveText('Page 1');
-    await expect(gallery).toContainText('Images this account has on blossom.porwr.test');
+    // The card is headed "Media", which also names the thumbnail list, with no hint under it
+    // (porwr#495).
+    await expect(
+      gallery.getByRole('heading', { level: 2, name: 'Media', exact: true }),
+    ).toBeVisible();
+    await expect(gallery.getByRole('list', { name: 'Media', exact: true })).toBeVisible();
+    await expect(page.getByText('Your images')).toHaveCount(0);
+    await expect(page.getByText('Images this account has on')).toHaveCount(0);
     await expect(thumbnails.first()).toHaveAttribute('src', `${BLOSSOM}/${hash(13)}`);
     await expect(thumbnails.first()).toHaveAttribute('alt', /^Image uploaded .+, PNG, 2 KB$/);
     // View only: no link and nothing to press among the thumbnails.
@@ -338,7 +345,7 @@ test.describe('media gallery', () => {
     await expect(page.getByText('Blossom server saved')).toBeVisible({ timeout: 5_000 });
 
     // The gallery follows the saved server, and nothing from the old one remains.
-    await expect(gallery).toContainText('other.porwr.test');
+    await expect(gallery.getByRole('status')).toHaveText('Page 1', { timeout: 10_000 });
     await expect(gallery.getByRole('img')).toHaveCount(1, { timeout: 10_000 });
     await expect(gallery.getByRole('img')).toHaveAttribute('src', `${OTHER_BLOSSOM}/${hash(7)}`);
     expect(listRequests(other)).toHaveLength(1);
