@@ -57,6 +57,11 @@ const stubs = {
     emits: ['click'],
     template: '<button :disabled="disable" @click="$emit(\'click\')">{{ label }}</button>',
   },
+  // Stands in for vue-i18n's global <i18n-t>: shows the keypath, then the server and link slots.
+  'i18n-t': {
+    props: ['keypath', 'tag'],
+    template: '<span>{{ keypath }} <slot name="server" /> <slot name="link" /></span>',
+  },
 };
 
 const mountGallery = async (props: { pubkey?: string; server?: string } = {}) => {
@@ -73,6 +78,7 @@ type Wrapper = Awaited<ReturnType<typeof mountGallery>>;
 const items = (wrapper: Wrapper) => wrapper.findAll('[data-testid="media-gallery-item"] img');
 const sources = (wrapper: Wrapper) => items(wrapper).map((img) => img.attributes('src'));
 const status = (wrapper: Wrapper) => wrapper.find('[data-testid="media-gallery-status"]').text();
+const specLink = (wrapper: Wrapper) => wrapper.find('[data-testid="media-gallery-bud12"]');
 const next = (wrapper: Wrapper) => wrapper.find('[data-testid="media-gallery-next"]');
 const previous = (wrapper: Wrapper) => wrapper.find('[data-testid="media-gallery-previous"]');
 
@@ -196,8 +202,8 @@ describe('MediaGallery', () => {
     expect(status(wrapper)).toBe('mediaManagement.gallery.loading');
   });
 
-  it.each(['unsupported', 'unreachable', 'refused', 'needs_local_key', 'not_https', 'failed'])(
-    'says %s in its own words, naming the server',
+  it.each(['unreachable', 'refused', 'needs_local_key', 'not_https', 'failed'])(
+    'says %s in its own words, naming the server, with no link',
     async (code) => {
       mocks.listBlossomBlobs.mockResolvedValue({ ok: false, code });
 
@@ -206,9 +212,65 @@ describe('MediaGallery', () => {
       expect(status(wrapper)).toBe(
         `mediaManagement.gallery.errors.${code} {"server":"blossom.example.com"}`,
       );
+      expect(specLink(wrapper).exists()).toBe(false);
       expect(items(wrapper)).toHaveLength(0);
     },
   );
+
+  describe('a server with no list (porwr#498)', () => {
+    it('names the server and BUD-12, and links to the spec in a new tab', async () => {
+      mocks.listBlossomBlobs.mockResolvedValue({ ok: false, code: 'unsupported' });
+
+      const wrapper = await mountGallery();
+
+      expect(status(wrapper)).toBe(
+        'mediaManagement.gallery.errors.unsupported blossom.example.com mediaManagement.gallery.errors.unsupportedLink',
+      );
+      const link = specLink(wrapper);
+      expect(link.attributes('href')).toBe(
+        'https://github.com/hzrd149/blossom/blob/master/buds/12.md',
+      );
+      expect(link.attributes('target')).toBe('_blank');
+      expect(link.attributes('rel')).toBe('noopener noreferrer');
+      expect(items(wrapper)).toHaveLength(0);
+    });
+
+    it('keeps the status region and the error colour', async () => {
+      mocks.listBlossomBlobs.mockResolvedValue({ ok: false, code: 'unsupported' });
+
+      const wrapper = await mountGallery();
+
+      const region = wrapper.find('[data-testid="media-gallery-status"]');
+      expect(region.attributes('role')).toBe('status');
+      expect(region.attributes('aria-live')).toBe('polite');
+      expect(region.classes()).toContain('text-negative');
+      expect(region.element.contains(specLink(wrapper).element)).toBe(true);
+    });
+
+    it('says which page is shown first when a later server page has no list', async () => {
+      mocks.listBlossomBlobs
+        .mockResolvedValueOnce(page(images(1, 5), hash(1)))
+        .mockResolvedValueOnce({ ok: false, code: 'unsupported' });
+
+      const wrapper = await mountGallery();
+
+      expect(items(wrapper)).toHaveLength(5);
+      expect(status(wrapper)).toMatch(
+        /^mediaManagement\.gallery\.page \{"page":1\}\s+mediaManagement\.gallery\.errors\.unsupported blossom\.example\.com/,
+      );
+      expect(specLink(wrapper).exists()).toBe(true);
+    });
+
+    it('shows no link while the list is still loading', async () => {
+      const pending = deferred<BlossomListResult>();
+      mocks.listBlossomBlobs.mockReturnValue(pending.promise);
+
+      const wrapper = await mountGallery();
+
+      expect(status(wrapper)).toBe('mediaManagement.gallery.loading');
+      expect(specLink(wrapper).exists()).toBe(false);
+    });
+  });
 
   it('keeps the images it has when a later server page fails, and says why no more follow', async () => {
     mocks.listBlossomBlobs

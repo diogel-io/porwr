@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import RemoteImage from '@/components/shared/RemoteImage.vue';
+import { BLOSSOM_BUD12_URL } from '@/data/docs';
 import {
   blobAddress,
   galleryImages,
@@ -69,6 +70,22 @@ const errorText = computed(() =>
   errorCode.value
     ? t(`mediaManagement.gallery.errors.${errorCode.value}`, { server: hostname.value })
     : '',
+);
+
+/**
+ * True while the status line says the server has no list (porwr#498). That message carries a link
+ * to BUD-12, so the template renders it instead of `statusText`.
+ */
+const showsUnsupported = computed(
+  () =>
+    mounted.value &&
+    errorCode.value === 'unsupported' &&
+    (state.value === 'error' || (state.value === 'ready' && images.value.length > 0)),
+);
+
+/** "Page N" ahead of the message when a later server page is the one that had no list. */
+const unsupportedPrefix = computed(() =>
+  state.value === 'ready' ? t('mediaManagement.gallery.page', { page: pageIndex.value + 1 }) : '',
 );
 
 const statusText = computed(() => {
@@ -245,7 +262,22 @@ onMounted(() => {
       aria-live="polite"
       data-testid="media-gallery-status"
     >
-      {{ statusText }}
+      <template v-if="showsUnsupported">
+        {{ unsupportedPrefix }}
+        <i18n-t keypath="mediaManagement.gallery.errors.unsupported" tag="span" scope="global">
+          <template #server>{{ hostname }}</template>
+          <template #link>
+            <a
+              :href="BLOSSOM_BUD12_URL"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="media-gallery-bud12"
+              >{{ t('mediaManagement.gallery.errors.unsupportedLink') }}</a
+            >
+          </template>
+        </i18n-t>
+      </template>
+      <template v-else>{{ statusText }}</template>
     </p>
   </section>
 </template>
@@ -272,6 +304,12 @@ onMounted(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* The link to BUD-12 keeps the message's colour, and is underlined so it still reads as a link. */
+.media-gallery__status a {
+  color: inherit;
+  text-decoration: underline;
 }
 
 @media (max-width: 1023px) {

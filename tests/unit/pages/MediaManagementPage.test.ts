@@ -602,7 +602,12 @@ describe('MediaManagementPage gallery (porwr#483)', () => {
 
   it('leaves the field and Save working when the gallery cannot list', async () => {
     mocks.listBlossomBlobs.mockResolvedValue({ ok: false, code: 'unsupported' });
-    const wrapper = await mountPage({ MediaGallery: false, RemoteImage: true });
+    const wrapper = await mountPage({
+      MediaGallery: false,
+      RemoteImage: true,
+      // Stands in for vue-i18n's global <i18n-t>, which the gallery uses for this message (porwr#498).
+      'i18n-t': { props: ['keypath'], template: '<span>{{ keypath }}</span>' },
+    });
 
     expect(wrapper.find('[data-testid="media-gallery-status"]').text()).toBe(
       'mediaManagement.gallery.errors.unsupported',
