@@ -1,11 +1,12 @@
 import type { BrowserContext, Page, Request } from '@playwright/test';
-import { finalizeEvent, SimplePool, verifyEvent } from 'nostr-tools';
+import { finalizeEvent, generateSecretKey, SimplePool, verifyEvent } from 'nostr-tools';
 import type { Event } from 'nostr-tools';
 import { hexToBytes } from '@noble/hashes/utils.js';
 
 import { expect, test } from './fixtures/relays';
 import { createVault, seedAccount, TEST_ACCOUNT } from './fixtures/vault';
 import { startEmptyRelay, useOnlyRelay, type EmptyRelay } from './fixtures/empty-relay';
+import { BLOSSOM_SEEDS } from '../../src/data/blossom-seeds';
 
 /**
  * Media Management edits the account's Blossom User Server List, kind 10063 (porwr#417).
@@ -416,5 +417,141 @@ test.describe('Blossom server list explanation (porwr#489)', () => {
     await expect(panel).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
+  });
+});
+
+/**
+ * The Blossom server browser beside the field (porwr#497).
+ *
+ * The relay serves one kind 10063 somebody else published, naming a usable server and two that
+ * must never be listed. Every Blossom host is caught here: the bundled servers are made
+ * unreachable, and `found.porwr.test` answers as live servers do today, with no `Allow` header and
+ * a 401 to a header-less `HEAD /upload`. Nothing leaves the machine.
+ */
+const FOUND_BLOSSOM = 'https://found.porwr.test';
+
+test.describe('Blossom server browser (porwr#497)', () => {
+  let relay: EmptyRelay;
+
+  test.beforeEach(async () => {
+    const someoneElse = generateSecretKey();
+    relay = await startEmptyRelay([
+      finalizeEvent(
+        {
+          kind: 10063,
+          created_at: Math.floor(Date.now() / 1000) - 60,
+          content: '',
+          tags: [
+            ['server', FOUND_BLOSSOM],
+            ['server', 'http://plain.porwr.test'],
+            ['server', 'https://127.0.0.1'],
+          ],
+        },
+        someoneElse,
+      ),
+    ]);
+  });
+
+  test.afterEach(async () => {
+    await relay.close();
+  });
+
+  test('lists known servers, probes only the one opened, and publishes only on Save', async ({
+    openPage,
+  }) => {
+    const page = await openPage('/login');
+    const context = page.context();
+    await stubBlossom(context, BLOSSOM, { list: [] });
+
+    const probes: Request[] = [];
+    await context.route(`${FOUND_BLOSSOM}/**`, async (route) => {
+      const request = route.request();
+      probes.push(request);
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204 });
+      if (request.method() === 'HEAD' && path === '/upload') return route.fulfill({ status: 401 });
+      return route.fulfill({ status: 400 });
+    });
+    const elsewhere: Request[] = [];
+    for (const host of [...BLOSSOM_SEEDS, 'http://plain.porwr.test', 'https://127.0.0.1']) {
+      await context.route(`${host}/**`, async (route) => {
+        elsewhere.push(route.request());
+        await route.abort();
+      });
+    }
+    await openGallery(page, relay);
+
+    const card = page.getByTestId('blossom-server-card');
+    const field = card.getByLabel('Blossom Server', { exact: true });
+    await expect(card.getByTestId('blossom-server-not-published')).toBeVisible({ timeout: 6_000 });
+    await expect(field).toHaveValue(BLOSSOM);
+
+    // Before the browser is opened, nobody else's list is asked for and no server is contacted.
+    const othersLists = () =>
+      relay.requestedFilters.filter(
+        (filter) => JSON.stringify(filter.kinds) === '[10063]' && !('authors' in filter),
+      );
+    expect(othersLists()).toHaveLength(0);
+    expect(probes).toHaveLength(0);
+    expect(elsewhere).toHaveLength(0);
+
+    await card.getByRole('button', { name: 'Find a Blossom server' }).click();
+    const browser = page.getByTestId('blossom-browser');
+    const rows = browser.getByTestId('blossom-browser-server');
+    await expect(rows.filter({ hasText: 'blossom.primal.net' })).toBeVisible();
+    await expect(rows.filter({ hasText: 'found.porwr.test' })).toBeVisible({ timeout: 15_000 });
+    expect(othersLists()).toHaveLength(1);
+    // A server that is not https, or that names a numeric host, is never listed.
+    await expect(browser.getByText('plain.porwr.test')).toHaveCount(0);
+    await expect(browser.getByText('127.0.0.1')).toHaveCount(0);
+    // Listing probes nothing.
+    expect(probes).toHaveLength(0);
+    expect(elsewhere).toHaveLength(0);
+
+    await browser.getByLabel('Search by hostname or address').fill('found');
+    await expect(rows).toHaveCount(1);
+    await rows.first().click();
+    const detail = browser.getByTestId('blossom-browser-detail');
+    // One chip only. Its text also carries the icon's ligature name, which is hidden from readers.
+    await expect(detail.getByTestId('blossom-browser-supported')).toHaveCount(1);
+    await expect(detail.getByTestId('blossom-browser-supported')).toContainText(
+      'Upload checks (BUD-06)',
+    );
+    await expect(detail.getByTestId('blossom-browser-not-stated')).toContainText(
+      'Uploads (BUD-02)',
+    );
+
+    // Only the opened server was asked, with nothing that names the account.
+    expect(probes.length).toBeGreaterThan(0);
+    expect(elsewhere).toHaveLength(0);
+    for (const request of probes) {
+      expect(['OPTIONS', 'HEAD']).toContain(request.method());
+      expect(await request.headerValue('authorization')).toBeNull();
+      expect(request.url()).not.toContain(TEST_ACCOUNT.pubkey);
+    }
+
+    // A server that cannot be reached ends in a clear state, and can still be chosen.
+    await browser.getByLabel('Search by hostname or address').fill('primal');
+    await rows.first().click();
+    await expect(browser.getByTestId('blossom-browser-could-not-check')).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(
+      elsewhere.every((request) => request.url().startsWith('https://blossom.primal.net/')),
+    ).toBe(true);
+
+    await browser.getByLabel('Search by hostname or address').fill('found');
+    await rows.first().click();
+    await browser.getByRole('button', { name: 'Use this server' }).click();
+    await expect(browser).toBeHidden();
+    await expect(field).toHaveValue(FOUND_BLOSSOM);
+
+    // Choosing published nothing; Save does.
+    const lists = () => relay.published.filter((event) => event.kind === 10063);
+    expect(lists()).toHaveLength(0);
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Blossom server saved')).toBeVisible({ timeout: 5_000 });
+    expect(lists()).toHaveLength(1);
+    expect(lists()[0]!.tags).toEqual([['server', FOUND_BLOSSOM]]);
   });
 });

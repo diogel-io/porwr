@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import BlossomServerBrowserModal from '@/components/dashboard/BlossomServerBrowserModal.vue';
 import CardNotice from '@/components/dashboard/CardNotice.vue';
 import MediaGallery from '@/components/dashboard/MediaGallery.vue';
 import useAccountStore from '@/stores/account-store';
@@ -37,6 +38,8 @@ const serverInput = ref('');
  */
 const savedServer = ref('');
 const saving = ref(false);
+/** The Blossom server browser (porwr#497). */
+const showServerBrowser = ref(false);
 const loading = computed(() => listStatus.value === 'loading');
 /** Set once the page is in the DOM, so the loading announcement is added to an existing region. */
 const mounted = ref(false);
@@ -107,6 +110,15 @@ function confirmReplace(): Promise<boolean> {
     dialog.onOk(() => resolve(true));
     dialog.onCancel(() => resolve(false));
   });
+}
+
+/**
+ * Puts a server chosen in the browser into the field (porwr#497). Nothing is published: the
+ * account's list changes only when the user saves.
+ */
+function useBrowsedServer(server: string): void {
+  if (loading.value) return;
+  serverInput.value = server;
 }
 
 async function saveServer(): Promise<void> {
@@ -208,6 +220,20 @@ onMounted(async () => {
                 </div>
                 <div class="col-auto">
                   <q-btn
+                    flat
+                    round
+                    dense
+                    icon="explore"
+                    :aria-label="t('mediaManagement.browser.open')"
+                    :disable="loading"
+                    data-testid="blossom-server-browse"
+                    @click="showServerBrowser = true"
+                  >
+                    <q-tooltip>{{ t('mediaManagement.browser.open') }}</q-tooltip>
+                  </q-btn>
+                </div>
+                <div class="col-auto">
+                  <q-btn
                     class="diogel-btn-primary"
                     :label="t('mediaManagement.save')"
                     :loading="saving"
@@ -256,6 +282,8 @@ onMounted(async () => {
         <div class="text-h6 text-grey-7 q-mt-md">{{ t('account.loading') }}</div>
       </div>
     </q-card>
+
+    <blossom-server-browser-modal v-model="showServerBrowser" @select="useBrowsedServer" />
 
     <!-- Its own card, so a gallery error never touches the field or Save above (porwr#483). -->
     <q-card

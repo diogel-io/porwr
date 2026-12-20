@@ -30,6 +30,13 @@ import { ErrorCode } from '@/types/error-codes.d';
 import { handleBlossomList, handleBlossomUpload } from './handlers/blossom-handler';
 import { isBlossomListErrorCode } from '@/services/blossom-blobs';
 import {
+  handleBlossomBrowserGetStatus,
+  handleBlossomBrowserList,
+  handleBlossomBrowserProbe,
+  handleBlossomBrowserRefresh,
+} from './handlers/blossom-browser-handler';
+import { isBlossomProbeErrorCode } from '@/services/blossom-server-probe';
+import {
   handleRelayBrowserList,
   handleRelayBrowserGetStatus,
   handleRelayBrowserRefresh,
@@ -437,6 +444,41 @@ export async function dispatchMessage<K extends BridgeAction>(
         success: false,
         code: isBlossomListErrorCode(result.code) ? result.code : 'failed',
       } as unknown as BridgeResponsePayload<K>;
+    }
+
+    case 'blossom.browser.list': {
+      const result = await handleBlossomBrowserList();
+      return (result.success ? result.data : []) as BridgeResponsePayload<K>;
+    }
+
+    case 'blossom.browser.getStatus': {
+      const result = await handleBlossomBrowserGetStatus();
+      return (result.success ? result.data : null) as BridgeResponsePayload<K>;
+    }
+
+    case 'blossom.browser.refresh': {
+      const refreshPayload = payload as BridgeRequestMap['blossom.browser.refresh'];
+      const result = await handleBlossomBrowserRefresh({ force: refreshPayload.force === true });
+      return (result.success && result.data) as BridgeResponsePayload<K>;
+    }
+
+    case 'blossom.browser.probe': {
+      const probePayload = payload as BridgeRequestMap['blossom.browser.probe'];
+      const result = await handleBlossomBrowserProbe({
+        blossomServer: probePayload.blossomServer,
+      });
+      if (result.success) {
+        return {
+          success: true,
+          capabilities: result.data.capabilities,
+          checkedAt: result.data.checkedAt,
+        } as BridgeResponsePayload<K>;
+      }
+      // A code only: nothing a server said reaches the page (porwr#497).
+      return {
+        success: false,
+        code: isBlossomProbeErrorCode(result.code) ? result.code : 'failed',
+      } as BridgeResponsePayload<K>;
     }
 
     case 'activity.mark': {

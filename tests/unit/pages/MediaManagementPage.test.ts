@@ -74,7 +74,14 @@ const mountUnsettled = (extraStubs: Record<string, unknown> = {}) =>
     global: {
       stubs: {
         MediaGallery: GalleryStub,
-        // A stub, so the save button stays the first button on the page.
+        // Stands in for the server browser: opened by `modelValue`, and able to choose a server.
+        BlossomServerBrowserModal: {
+          name: 'BlossomServerBrowserModal',
+          props: ['modelValue'],
+          emits: ['select', 'update:modelValue'],
+          template: '<div data-testid="browser-stub" :data-open="String(modelValue)" />',
+        },
+        'q-tooltip': true,
         'card-notice': {
           template:
             '<div class="card-notice-stub" :data-title="title" :data-message="message" :data-tone="tone" :data-align="align" />',
@@ -97,8 +104,9 @@ const mountUnsettled = (extraStubs: Record<string, unknown> = {}) =>
           emits: ['update:modelValue'],
         },
         'q-btn': {
-          template: '<button :disabled="disable" @click="$emit(\'click\')">{{ label }}</button>',
-          props: ['label', 'disable', 'loading'],
+          template:
+            '<button :disabled="disable" :data-icon="icon" @click="$emit(\'click\')">{{ label }}</button>',
+          props: ['label', 'disable', 'loading', 'icon'],
           emits: ['click'],
         },
         ...extraStubs,
@@ -115,7 +123,9 @@ const mountPage = async (extraStubs: Record<string, unknown> = {}) => {
 type Wrapper = Awaited<ReturnType<typeof mountPage>>;
 
 const input = (wrapper: Wrapper) => wrapper.find('input').element as HTMLInputElement;
-const saveButton = (wrapper: Wrapper) => wrapper.find('button');
+const saveButton = (wrapper: Wrapper) => wrapper.find('button:not([data-icon])');
+const browseButton = (wrapper: Wrapper) => wrapper.find('button[data-icon="explore"]');
+const browser = (wrapper: Wrapper) => wrapper.findComponent({ name: 'BlossomServerBrowserModal' });
 const save = async (wrapper: Wrapper) => {
   await saveButton(wrapper).trigger('click');
   await flushPromises();
@@ -604,6 +614,42 @@ describe('MediaManagementPage gallery (porwr#483)', () => {
 
     expect(mocks.publishServerList).toHaveBeenCalledWith(ALICE.id, [
       ['server', 'https://new.example'],
+    ]);
+  });
+});
+
+describe('MediaManagementPage server browser (porwr#497)', () => {
+  it('opens the browser from the button beside the field', async () => {
+    const wrapper = await mountPage();
+    expect(browser(wrapper).attributes('data-open')).toBe('false');
+
+    await browseButton(wrapper).trigger('click');
+
+    expect(browser(wrapper).attributes('data-open')).toBe('true');
+  });
+
+  it('cannot open the browser while the list is loading', () => {
+    mocks.fetchServerList.mockReturnValue(new Promise(() => undefined));
+    const wrapper = mountUnsettled();
+    expect(browseButton(wrapper).attributes('disabled')).toBeDefined();
+  });
+
+  it('puts a chosen server in the field and publishes nothing until Save', async () => {
+    const wrapper = await mountPage();
+
+    browser(wrapper).vm.$emit('select', 'https://chosen.example');
+    await flushPromises();
+
+    expect(input(wrapper).value).toBe('https://chosen.example');
+    expect(mocks.publishServerList).not.toHaveBeenCalled();
+    // The gallery still lists the saved server, not the one only chosen.
+    expect(wrapper.find('[data-testid="gallery-stub"]').attributes('data-server')).toBe(
+      'https://vault.example',
+    );
+
+    await save(wrapper);
+    expect(mocks.publishServerList).toHaveBeenCalledWith(ALICE.id, [
+      ['server', 'https://chosen.example'],
     ]);
   });
 });
