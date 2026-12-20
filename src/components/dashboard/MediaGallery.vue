@@ -188,7 +188,7 @@ onMounted(() => {
 
 <template>
   <section class="media-gallery" data-testid="media-gallery">
-    <h2 class="text-subtitle1 q-mb-md">{{ t('mediaManagement.gallery.title') }}</h2>
+    <h2 class="text-subtitle1 q-mt-none q-mb-md">{{ t('mediaManagement.gallery.title') }}</h2>
 
     <ul
       v-if="shown.length > 0"
