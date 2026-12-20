@@ -727,7 +727,9 @@ export default {
       pages: 'Image pages',
       alt: 'Image uploaded {date}, {type}, {size}',
       errors: {
-        unsupported: 'This server does not offer a list of your images.',
+        unsupported:
+          '{server} does not support listing media ({link}), so Porwr cannot show your images here. Uploading to this server still works.',
+        unsupportedLink: 'BUD-12',
         unreachable: 'Could not reach {server}.',
         refused: '{server} refused to list your images.',
         needs_local_key:

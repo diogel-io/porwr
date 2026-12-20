@@ -333,10 +333,20 @@ test.describe('media gallery', () => {
     await openGallery(page, relay);
 
     const gallery = page.getByTestId('media-gallery');
-    await expect(gallery.getByRole('status')).toHaveText(
-      'This server does not offer a list of your images.',
+    const status = gallery.getByRole('status');
+    await expect(status).toHaveText(
+      'blossom.porwr.test does not support listing media (BUD-12), so Porwr cannot show your images here. Uploading to this server still works.',
       { timeout: 10_000 },
     );
+    await expect(status).toHaveClass(/text-negative/);
+    // The explanation links to the document that defines listing (porwr#498).
+    const spec = status.getByRole('link', { name: 'BUD-12', exact: true });
+    await expect(spec).toHaveAttribute(
+      'href',
+      'https://github.com/hzrd149/blossom/blob/master/buds/12.md',
+    );
+    await expect(spec).toHaveAttribute('target', '_blank');
+    await expect(spec).toHaveAttribute('rel', 'noopener noreferrer');
 
     const card = page.getByTestId('blossom-server-card');
     const field = card.getByLabel('Blossom Server', { exact: true });
