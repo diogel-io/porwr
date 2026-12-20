@@ -6,5 +6,4 @@
 export const BLOSSOM_SEEDS: readonly string[] = [
   'https://blossom.primal.net',
   'https://blossom.band',
-  'https://threenine.blossom.band',
 ];
