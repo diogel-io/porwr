@@ -102,7 +102,9 @@ A change to any of these needs the security review:
   `src/services/key-backup.ts`, `src/services/protected-settings.ts`,
   `src/services/auto-lock-minutes.ts`, and the transport rules in `src/services/relay-url.ts`
   (which relays may be contacted) and `src/services/blossom-server.ts` (where uploads and their
-  signed authorisation may go)
+  signed authorisation may go), and `src/services/blossom-server-catalog.ts` and
+  `src/services/blossom-server-probe.ts` (which Blossom servers may be listed, and what a probe may
+  send one, T41)
 - `src/services/nip46-uri.ts`, which decides which relays a `bunker://` URI may send requests to
 - `src/types/wallet-provider.ts`, which decides the addresses the wallet-connect popup may open and
   when plain `http:` is allowed (T35)

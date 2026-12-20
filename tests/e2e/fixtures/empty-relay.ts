@@ -11,18 +11,33 @@ import { WebSocketServer } from 'ws';
  * whatever they last wrote. Pointing the fallback relays here makes the profile empty by
  * construction. Unlike `nak serve` (`relays.ts`) it needs nothing installed, and unlike the silent
  * relay it does not leave lookups to time out as unreachable.
+ *
+ * Given `stored` events, it serves those and nothing else: each goes to a subscription whose
+ * filter asks for its kind and, when the filter names authors, its author. That is enough to stand
+ * in for other people's published lists (porwr#497) without `nak`.
  */
 export interface EmptyRelay {
   url: string;
   /** The kinds each subscription asked for, in order, so a spec can show the page asked here. */
   requestedKinds: number[][];
+  /** Every filter of every subscription, in order. */
+  requestedFilters: Record<string, unknown>[];
+  /** Every event a client published here, in order. Acknowledged, never stored. */
+  published: Record<string, unknown>[];
   close(): Promise<void>;
 }
 
-export function startEmptyRelay(): Promise<EmptyRelay> {
+interface StoredEvent {
+  kind: number;
+  pubkey: string;
+}
+
+export function startEmptyRelay(stored: readonly StoredEvent[] = []): Promise<EmptyRelay> {
   return new Promise((resolve, reject) => {
     const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     const requestedKinds: number[][] = [];
+    const requestedFilters: Record<string, unknown>[] = [];
+    const published: Record<string, unknown>[] = [];
 
     server.on('connection', (socket) => {
       // Text frames only: nostr-tools sends every message as one.
@@ -45,8 +60,19 @@ export function startEmptyRelay(): Promise<EmptyRelay> {
                 : [];
             }),
           );
+          for (const filter of rest) {
+            if (typeof filter !== 'object' || filter === null) continue;
+            requestedFilters.push(filter as Record<string, unknown>);
+            const { kinds, authors } = filter as { kinds?: unknown; authors?: unknown };
+            for (const event of stored) {
+              if (!Array.isArray(kinds) || !kinds.includes(event.kind)) continue;
+              if (Array.isArray(authors) && !authors.includes(event.pubkey)) continue;
+              socket.send(JSON.stringify(['EVENT', id, event]));
+            }
+          }
           socket.send(JSON.stringify(['EOSE', id]));
         } else if (type === 'EVENT' && id && typeof id === 'object') {
+          published.push(id as Record<string, unknown>);
           const eventId = (id as { id?: unknown }).id;
           if (typeof eventId === 'string') socket.send(JSON.stringify(['OK', eventId, true, '']));
         }
@@ -63,6 +89,8 @@ export function startEmptyRelay(): Promise<EmptyRelay> {
       resolve({
         url: `ws://localhost:${address.port}`,
         requestedKinds,
+        requestedFilters,
+        published,
         close: () =>
           new Promise((done) => {
             // A server only closes once its connections have, and the extension keeps them open.

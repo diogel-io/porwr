@@ -1,5 +1,6 @@
 import Dexie, { type Table, type Transaction } from 'dexie';
 import type { CachedContactList, CachedContactProfile } from '@/types/contact-list';
+import type { BlossomDiscoveryState, BlossomServerCatalogEntry } from '@/types/blossom-server';
 import type { RelayCatalogEntry, RelayDiscoveryState } from '@/types/relay';
 
 export interface Vault {
@@ -68,6 +69,8 @@ export class DiogelDatabase extends Dexie {
   approvals!: Table<ApprovalLog, number>;
   relayCatalog!: Table<RelayCatalogEntry, string>;
   relayDiscoveryState!: Table<RelayDiscoveryState, string>;
+  blossomServerCatalog!: Table<BlossomServerCatalogEntry, string>;
+  blossomDiscoveryState!: Table<BlossomDiscoveryState, string>;
   appSettings!: Table<AppSetting, string>;
   vaultSession!: Table<VaultSession, string>;
   contactLists!: Table<CachedContactList, string>;
@@ -181,6 +184,14 @@ export class DiogelDatabase extends Dexie {
         contactProfiles: '[accountPubkey+pubkey], accountPubkey',
       })
       .upgrade(clearLegacyExceptions);
+
+    // The Blossom server browser's catalogue (porwr#497): servers from the bundled seed list and
+    // from published kind 10063 lists, with what a probe last learned. Public data only. Tables
+    // left out of `stores` keep their schema.
+    this.version(13).stores({
+      blossomServerCatalog: 'url, hostname, createdAt',
+      blossomDiscoveryState: 'id',
+    });
   }
 }
 

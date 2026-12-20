@@ -70,6 +70,12 @@ vi.mock('@/../src-bex/handlers/nip44', () => ({
   handleNip44Encrypt: vi.fn(),
   handleNip44Decrypt: vi.fn(),
 }));
+vi.mock('@/../src-bex/handlers/blossom-browser-handler', () => ({
+  handleBlossomBrowserList: vi.fn(),
+  handleBlossomBrowserGetStatus: vi.fn(),
+  handleBlossomBrowserRefresh: vi.fn(),
+  handleBlossomBrowserProbe: vi.fn(),
+}));
 vi.mock('@/../src-bex/handlers/relay-browser-handler', () => ({
   handleRelayBrowserList: vi.fn(),
   handleRelayBrowserGetStatus: vi.fn(),
@@ -133,6 +139,7 @@ import * as pages from '@/../src-bex/services/page-origin-registry';
 import * as sites from '@/../src-bex/services/connected-sites';
 import * as siteAccount from '@/../src-bex/services/site-account';
 import * as blossom from '@/../src-bex/handlers/blossom-handler';
+import * as blossomBrowser from '@/../src-bex/handlers/blossom-browser-handler';
 import * as nip04 from '@/../src-bex/handlers/nip04';
 import * as nip44 from '@/../src-bex/handlers/nip44';
 import * as relays from '@/../src-bex/handlers/relay-browser-handler';
@@ -161,6 +168,7 @@ const allMocks = (): Array<[string, Mock]> =>
     ...sites,
     ...siteAccount,
     ...blossom,
+    ...blossomBrowser,
     ...nip04,
     ...nip44,
     ...relays,
@@ -457,6 +465,39 @@ const cases: Case[] = [
     expectArgs: [{ blossomServer: 's', accountPubkey: 'p', cursor: 'c' }, ORIGIN],
   },
   {
+    action: 'blossom.browser.list',
+    handler: vi.mocked(blossomBrowser.handleBlossomBrowserList),
+    name: 'handleBlossomBrowserList',
+    resolves: ok([{ url: 'https://b' }]),
+    expected: [{ url: 'https://b' }],
+  },
+  {
+    action: 'blossom.browser.getStatus',
+    handler: vi.mocked(blossomBrowser.handleBlossomBrowserGetStatus),
+    name: 'handleBlossomBrowserGetStatus',
+    resolves: ok({ id: 'global', isDiscoveryInProgress: false }),
+    expected: { id: 'global', isDiscoveryInProgress: false },
+  },
+  {
+    action: 'blossom.browser.refresh',
+    payload: { force: true },
+    handler: vi.mocked(blossomBrowser.handleBlossomBrowserRefresh),
+    name: 'handleBlossomBrowserRefresh',
+    resolves: ok(true),
+    expected: true,
+    expectArgs: [{ force: true }],
+  },
+  {
+    action: 'blossom.browser.probe',
+    payload: { blossomServer: 'https://b', accountPubkey: 'p' },
+    handler: vi.mocked(blossomBrowser.handleBlossomBrowserProbe),
+    name: 'handleBlossomBrowserProbe',
+    resolves: ok({ capabilities: { 'BUD-06': 'supported' }, checkedAt: 3 }),
+    expected: { success: true, capabilities: { 'BUD-06': 'supported' }, checkedAt: 3 },
+    // Only the server travels: a probe names no account.
+    expectArgs: [{ blossomServer: 'https://b' }],
+  },
+  {
     action: 'relay.browser.list',
     handler: vi.mocked(relays.handleRelayBrowserList),
     name: 'handleRelayBrowserList',
@@ -744,6 +785,33 @@ describe('every declared action reaches its own handler', () => {
 });
 
 describe('dispatcher decisions that are not pass-through', () => {
+  it('answers a failed Blossom probe with its code only (porwr#497)', async () => {
+    const probe = vi.mocked(blossomBrowser.handleBlossomBrowserProbe);
+    probe.mockResolvedValueOnce({ success: false, error: 'server words', code: 'unreachable' });
+    await expect(
+      dispatchMessage('blossom.browser.probe', { blossomServer: 's' } as never, ''),
+    ).resolves.toEqual({ success: false, code: 'unreachable' });
+
+    probe.mockResolvedValueOnce({ success: false, error: 'odd', code: 'not-a-probe-code' });
+    await expect(
+      dispatchMessage('blossom.browser.probe', { blossomServer: 's' } as never, ''),
+    ).resolves.toEqual({ success: false, code: 'failed' });
+  });
+
+  it('answers a failed Blossom catalogue read with an empty list, no status, and no refresh', async () => {
+    const failure = { success: false as const, error: 'db' };
+    vi.mocked(blossomBrowser.handleBlossomBrowserList).mockResolvedValueOnce(failure);
+    vi.mocked(blossomBrowser.handleBlossomBrowserGetStatus).mockResolvedValueOnce(failure);
+    vi.mocked(blossomBrowser.handleBlossomBrowserRefresh).mockResolvedValueOnce(failure);
+
+    await expect(dispatchMessage('blossom.browser.list', {} as never, '')).resolves.toEqual([]);
+    await expect(dispatchMessage('blossom.browser.getStatus', {} as never, '')).resolves.toBeNull();
+    await expect(
+      dispatchMessage('blossom.browser.refresh', { force: 'yes' } as never, ''),
+    ).resolves.toBe(false);
+    expect(blossomBrowser.handleBlossomBrowserRefresh).toHaveBeenLastCalledWith({ force: false });
+  });
+
   it('answers a failed Blossom list with its code only, never the handler text (porwr#483)', async () => {
     vi.mocked(blossom.handleBlossomList).mockResolvedValueOnce({
       success: false,

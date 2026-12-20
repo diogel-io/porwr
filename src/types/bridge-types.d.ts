@@ -26,6 +26,11 @@ import type { Nip46AuthChallengeView, Nip46OpenAuthChallengeRequest } from './ni
 import type { ContactRefreshRequest, ContactRefreshResult } from './contact-list';
 import type { BlossomBlob, BlossomListErrorCode } from '@/services/blossom-blobs';
 import type {
+  BlossomDiscoveryState,
+  BlossomProbeResult,
+  BlossomServerCatalogEntry,
+} from './blossom-server';
+import type {
   AccountRequest,
   AccountSummary,
   AddAccountRequest,
@@ -148,6 +153,10 @@ export type BridgeAction =
   | 'permission.grant'
   | 'blossom.upload'
   | 'blossom.list'
+  | 'blossom.browser.list'
+  | 'blossom.browser.getStatus'
+  | 'blossom.browser.refresh'
+  | 'blossom.browser.probe'
   | 'ping'
   | 'vault.getView'
   | 'accounts.add'
@@ -308,6 +317,27 @@ export interface BridgeRequestMap {
     accountPubkey: string;
     /** The last hash of the previous page (BUD-12 `cursor`). */
     cursor?: string;
+  };
+  /** The Blossom server browser's catalogue, read without contacting any server (porwr#497). */
+  'blossom.browser.list': {
+    id: string;
+    action: 'blossom.browser.list';
+  };
+  'blossom.browser.getStatus': {
+    id: string;
+    action: 'blossom.browser.getStatus';
+  };
+  /** Reads published kind 10063 lists again when stale, or now with `force`; true if under way. */
+  'blossom.browser.refresh': {
+    id: string;
+    action: 'blossom.browser.refresh';
+    force?: boolean;
+  };
+  /** Asks one catalogue server which BUDs it supports; unauthenticated, and names no account. */
+  'blossom.browser.probe': {
+    id: string;
+    action: 'blossom.browser.probe';
+    blossomServer: string;
   };
   ping: {
     id: string;
@@ -600,6 +630,10 @@ export interface BridgeResponseMap {
   'blossom.list':
     | { success: true; blobs: BlossomBlob[]; nextCursor?: string }
     | { success: false; code: BlossomListErrorCode };
+  'blossom.browser.list': BlossomServerCatalogEntry[];
+  'blossom.browser.getStatus': BlossomDiscoveryState | null;
+  'blossom.browser.refresh': boolean;
+  'blossom.browser.probe': BlossomProbeResult;
   ping: string;
   'vault.getView': VaultView | { success: false; error: string };
   'accounts.add': AccountSummary | { success: false; error: string };
