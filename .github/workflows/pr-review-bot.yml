@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   review:
-    uses: threenine/.github/.github/workflows/pr-review-bot-v2.yml@b1fac16dbd0a052e55053f78cdb83bf098dad34a
+    uses: threenine/.github/.github/workflows/pr-review-bot-v2.yml@7f27a25183b254cb5eba0510804d4abe50413d35
     secrets:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     with:
