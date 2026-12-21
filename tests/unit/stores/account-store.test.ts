@@ -152,7 +152,11 @@ describe('account-store', () => {
 
     it('does not touch the active alias when a different key was renamed', async () => {
       mockRenameAlias.mockResolvedValue(undefined);
-      mockGet.mockResolvedValue({});
+      // The active account is still in the vault; an alias the vault no longer holds is dropped (#502).
+      mockGet.mockResolvedValue({
+        beta: buildKey({ id: 'beta-hex', alias: 'beta' }),
+        gamma: buildKey({ id: 'gamma-hex', alias: 'gamma' }),
+      });
       mockGetActive.mockResolvedValue('gamma');
       unlockVault();
 
@@ -284,6 +288,85 @@ describe('account-store', () => {
       // The panel must never present an account the user did not select as the active one.
       expect(store.activeAccount).toBeUndefined();
       expect(store.activeAccountOrFirst).toStrictEqual(beta);
+    });
+  });
+
+  /**
+   * After a restore (#502). The backup holds the accounts but not which one was active, so the
+   * stored alias is either missing (a new browser) or names an account of the replaced vault.
+   */
+  describe('a vault read with accounts and no active one', () => {
+    it('after a restore in a new browser, asks for a choice rather than spinning', async () => {
+      mockGet.mockResolvedValue({ alpha: buildKey({ alias: 'alpha' }) });
+      mockGetActive.mockResolvedValue(undefined);
+      unlockVault();
+      const store = useAccountStore();
+
+      await store.getKeys();
+
+      expect(store.isHydrated).toBe(true);
+      expect(store.activeAccount).toBeUndefined();
+      expect(store.hasNoAccounts).toBe(false);
+      expect(store.needsActiveAccount).toBe(true);
+    });
+
+    it('after a restore over another vault, drops the alias the vault no longer holds', async () => {
+      mockGet.mockResolvedValue({ beta: buildKey({ alias: 'beta' }) });
+      mockGetActive.mockResolvedValue('old-account');
+      unlockVault();
+      const store = useAccountStore();
+
+      await store.getKeys();
+
+      expect(store.activeKey).toBeUndefined();
+      expect(store.needsActiveAccount).toBe(true);
+      expect(store.hasNoAccounts).toBe(false);
+    });
+
+    it('is not asked of a vault with an active account', async () => {
+      mockGet.mockResolvedValue({ alpha: buildKey({ alias: 'alpha' }) });
+      mockGetActive.mockResolvedValue('alpha');
+      unlockVault();
+      const store = useAccountStore();
+
+      await store.getKeys();
+
+      expect(store.activeKey).toBe('alpha');
+      expect(store.needsActiveAccount).toBe(false);
+    });
+
+    it('is not asked of a vault with no accounts, which is S16', async () => {
+      mockGet.mockResolvedValue({});
+      mockGetActive.mockResolvedValue('old-account');
+      unlockVault();
+      const store = useAccountStore();
+
+      await store.getKeys();
+
+      expect(store.activeKey).toBeUndefined();
+      expect(store.needsActiveAccount).toBe(false);
+      expect(store.hasNoAccounts).toBe(true);
+    });
+
+    it('is not asked of a vault not read yet', () => {
+      const store = useAccountStore();
+
+      expect(store.needsActiveAccount).toBe(false);
+    });
+
+    it('settles once the user chooses an account', async () => {
+      mockSetActive.mockResolvedValue(undefined);
+      mockGet.mockResolvedValue({ alpha: buildKey({ alias: 'alpha' }) });
+      mockGetActive.mockResolvedValue(undefined);
+      unlockVault();
+      const store = useAccountStore();
+      await store.getKeys();
+
+      await store.setActiveKey('alpha');
+
+      expect(mockSetActive).toHaveBeenCalledWith('alpha');
+      expect(store.needsActiveAccount).toBe(false);
+      expect(store.activeAccount?.alias).toBe('alpha');
     });
   });
 

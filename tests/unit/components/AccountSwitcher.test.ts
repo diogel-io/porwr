@@ -22,6 +22,10 @@ vi.mock('@/stores/account-store', () => ({
     get storedKeys() {
       return new Set(state.storedKeys);
     },
+    // As the store resolves it: the alias only counts when the vault holds that account (#502).
+    get activeAccount() {
+      return state.storedKeys.find((key) => key.alias === state.activeKey);
+    },
     setActiveKey: state.setActiveKey,
   }),
 }));
@@ -131,6 +135,42 @@ describe('choosing the identity new sites bind to', () => {
       const wrapper = mountSwitcher();
 
       expect(wrapper.text()).toContain('sidebar.accountSwitcher.none');
+    });
+  });
+
+  // #502: a restore leaves accounts in the vault and none of them active.
+  describe('with accounts and none active', () => {
+    it('asks for one to be chosen rather than saying none is configured', () => {
+      state.activeKey = undefined;
+
+      const wrapper = mountSwitcher();
+
+      expect(wrapper.find('.account-switcher__alias').text()).toBe(
+        'sidebar.accountSwitcher.choose',
+      );
+      expect(wrapper.text()).not.toContain('sidebar.accountSwitcher.none');
+      expect(wrapper.findAll('li.active')).toHaveLength(0);
+    });
+
+    it('never names an account the vault does not hold', () => {
+      state.activeKey = 'old-account';
+
+      const wrapper = mountSwitcher();
+
+      expect(wrapper.text()).not.toContain('old-account');
+      expect(wrapper.find('.account-switcher__alias').text()).toBe(
+        'sidebar.accountSwitcher.choose',
+      );
+    });
+
+    it('makes the chosen account active', async () => {
+      state.activeKey = 'old-account';
+      const wrapper = mountSwitcher();
+
+      await wrapper.findAll('li')[0]?.trigger('click');
+      await flushPromises();
+
+      expect(state.setActiveKey).toHaveBeenCalledWith('alice');
     });
   });
 

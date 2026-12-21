@@ -75,6 +75,11 @@ const chromeMock = {
       set: vi.fn(),
       remove: vi.fn(),
     },
+    local: {
+      get: vi.fn(),
+      set: vi.fn(),
+      remove: vi.fn(),
+    },
   },
 };
 
@@ -403,6 +408,40 @@ describe('Vault', () => {
       expect(onLocked).toHaveBeenCalledTimes(1);
       expect((await unlockVault(TEST_PASSWORD)).success).toBe(false);
       expect((await unlockVault(BACKUP_PASSWORD)).vaultData).toEqual(BACKUP_DATA);
+    });
+
+    // #502: the backup does not say which account was active, and the alias left behind names an
+    // account of the replaced vault.
+    it('forgets which account was active once the backup is written', async () => {
+      await currentVault();
+      const backup = await encryptBackup(BACKUP_DATA);
+      chromeMock.storage.local.remove.mockClear();
+
+      await expect(importVault(backup, BACKUP_PASSWORD, true)).resolves.toEqual({ success: true });
+
+      expect(chromeMock.storage.local.remove).toHaveBeenCalledWith('nostr:active');
+    });
+
+    it('keeps the active account when the restore is refused', async () => {
+      await currentVault();
+      const backup = await encryptBackup(BACKUP_DATA);
+      chromeMock.storage.local.remove.mockClear();
+
+      await importVault(backup, WRONG_PASSWORD, true);
+      await importVault(backup, BACKUP_PASSWORD);
+
+      expect(chromeMock.storage.local.remove).not.toHaveBeenCalled();
+    });
+
+    it('still restores when the active account cannot be cleared', async () => {
+      await currentVault();
+      const backup = await encryptBackup(BACKUP_DATA);
+      chromeMock.storage.local.remove.mockRejectedValueOnce(new Error('storage unavailable'));
+
+      await expect(importVault(backup, BACKUP_PASSWORD, true)).resolves.toEqual({ success: true });
+
+      expect(mockVaultsTable.get('master')!.encryptedData).toBe(backup);
+      expect(isVaultUnlocked()).toBe(false);
     });
   });
 

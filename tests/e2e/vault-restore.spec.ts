@@ -1,7 +1,15 @@
 import type { Page, Worker } from '@playwright/test';
 
 import { expect, test } from './fixtures/extension';
-import { createVault, lockVault, seedAccount, unlockVault, VAULT_PASSWORD } from './fixtures/vault';
+import {
+  createVault,
+  lockVault,
+  seedAccount,
+  seedAccounts,
+  TEST_ACCOUNT,
+  unlockVault,
+  VAULT_PASSWORD,
+} from './fixtures/vault';
 
 /**
  * Restoring a vault explains itself and proves the backup's password before it writes (#313, #392).
@@ -33,6 +41,13 @@ async function goTo(page: Page, hash: string): Promise<void> {
   await page.goto(page.url().replace(/#.*$/, `#${hash}`));
   await page.reload();
 }
+
+/** An account the backup does not hold. */
+const OTHER_ACCOUNT = {
+  alias: 'not-in-backup',
+  privkey: '2'.repeat(64),
+  pubkey: '466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27',
+};
 
 /** A backup file, in the shape Backup writes. */
 const backupFile = (encryptedData: string) => ({
@@ -114,6 +129,45 @@ test.describe('Vault Restore (#313, #392)', () => {
 
     await unlockVault(page);
     expect(await storedVault(background)).toBe(backup);
+  });
+
+  /**
+   * #502. Restoring over a vault whose active account the backup does not hold left the panel
+   * naming that missing account in its header, and spinning on "Loading accounts...".
+   */
+  test('over a vault whose active account is not in the backup, the panel asks which to use', async ({
+    openPage,
+    background,
+  }) => {
+    const page = await openPage('/login');
+    await createVault(page);
+    await seedAccount(page);
+    // The backup holds only the first account.
+    const backup = await storedVault(background);
+    // The vault then gains an account the backup lacks, and it becomes the active one.
+    await seedAccounts(page, [OTHER_ACCOUNT]);
+    expect(await background.evaluate(() => chrome.storage.local.get('nostr:active'))).toEqual({
+      'nostr:active': OTHER_ACCOUNT.alias,
+    });
+
+    await openRestorePage(page);
+    await restoreBackup(page, backup, VAULT_PASSWORD);
+    await expect(page.getByText('Your vault was replaced from the backup.')).toBeVisible();
+    // The alias named an account of the vault that was replaced, so it is gone.
+    expect(
+      await background.evaluate(() => chrome.storage.local.get('nostr:active')),
+    ).not.toHaveProperty('nostr:active');
+    await unlockVault(page);
+
+    const panel = await openPage('/sidebar');
+    await expect(panel.getByTestId('sidebar-choose-account')).toBeVisible({ timeout: 15_000 });
+    await expect(panel.getByText('Loading accounts...')).toHaveCount(0);
+    await expect(panel.locator('.account-switcher__alias')).toHaveText('Choose an account');
+    await expect(panel.getByText(OTHER_ACCOUNT.alias)).toHaveCount(0);
+
+    await panel.getByRole('button', { name: TEST_ACCOUNT.alias, exact: true }).click();
+    await expect(panel.locator('.sidebar-home__account')).toBeVisible({ timeout: 15_000 });
+    await expect(panel.locator('.account-switcher__alias')).toHaveText(TEST_ACCOUNT.alias);
   });
 
   test('refuses a file that is not a Porwr backup and leaves the vault as it was', async ({

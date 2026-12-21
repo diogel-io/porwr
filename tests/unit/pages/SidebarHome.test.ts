@@ -54,6 +54,13 @@ vi.mock('@/stores/account-store', () => ({
     get hasNoAccounts() {
       return accounts.hydration === 'ready' && accounts.storedKeys.size === 0;
     },
+    get needsActiveAccount() {
+      return (
+        accounts.hydration === 'ready' &&
+        accounts.storedKeys.size > 0 &&
+        !Array.from(accounts.storedKeys).some((key) => key.alias === accounts.activeKey)
+      );
+    },
     getKeys: vi.fn(),
   }),
 }));
@@ -87,6 +94,7 @@ const mountPage = async () => {
         PendingRequestList: true,
         SidebarUnlock: { template: '<div class="sidebar-unlock" />' },
         SidebarVaultStatusError: { template: '<div class="sidebar-vault-status-error" />' },
+        SidebarChooseAccount: { template: '<div class="sidebar-choose-account" />' },
       },
     },
   });
@@ -195,6 +203,51 @@ describe('SidebarHome body precedence', () => {
 
       expect(description).toContain(`${enUS.sidebar.links.keys} page`);
       expect(description).not.toContain('Accounts');
+    });
+  });
+
+  /**
+   * After a restore (#502). The backup holds the accounts and not which one was active, so the
+   * vault is read, holds accounts, and none of them is active. This used to fall through to the
+   * "not read yet" spinner, which never stopped.
+   */
+  describe('unlocked, read, holding accounts, none of them active', () => {
+    beforeEach(() => {
+      accounts.storedKeys = new Set([{ alias: 'alpha' }, { alias: 'beta' }]);
+      accounts.hydration = 'ready';
+    });
+
+    it.each([
+      ['a new browser, with no active alias', undefined],
+      ['over another vault, with an alias it no longer holds', 'old-account'],
+    ])('asks the user to choose one after a restore in %s', async (_case, activeKey) => {
+      accounts.activeKey = activeKey;
+
+      const wrapper = await mountPage();
+
+      expect(wrapper.find('.sidebar-choose-account').exists()).toBe(true);
+      expect(wrapper.text()).not.toContain('account.loading');
+      expect(wrapper.text()).not.toContain('account.noActiveAccount');
+      expect(wrapper.find('.sidebar-home__account').exists()).toBe(false);
+    });
+
+    it('is not shown while the vault has not been read', async () => {
+      accounts.hydration = 'empty';
+      accounts.storedKeys = new Set();
+
+      const wrapper = await mountPage();
+
+      expect(wrapper.find('.sidebar-choose-account').exists()).toBe(false);
+      expect(wrapper.text()).toContain('account.loading');
+    });
+
+    it('gives way to the account once one is active', async () => {
+      accounts.activeKey = 'beta';
+
+      const wrapper = await mountPage();
+
+      expect(wrapper.find('.sidebar-choose-account').exists()).toBe(false);
+      expect(wrapper.find('.sidebar-home__account').exists()).toBe(true);
     });
   });
 
