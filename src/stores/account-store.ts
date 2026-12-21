@@ -84,6 +84,18 @@ const useAccountStore = defineStore('account', {
     hasNoAccounts(state): boolean {
       return state.hydration === 'ready' && state.storedKeys.size === 0;
     },
+
+    /**
+     * A vault that was read and holds accounts, none of them active (#502).
+     *
+     * A restore leaves no account active, because a backup does not say which one was. This is its
+     * own state rather than a fall-through to "not read yet", which spun forever, or to
+     * `activeAccountOrFirst`, which would show an account nobody selected: the panel asks the user
+     * to choose one.
+     */
+    needsActiveAccount(state): boolean {
+      return state.hydration === 'ready' && state.storedKeys.size > 0 && !this.activeAccount;
+    },
   },
 
   actions: {
@@ -129,8 +141,14 @@ const useAccountStore = defineStore('account', {
 
       this.hydration = 'loading';
       try {
-        this.storedKeys = new Set(Object.values(await get()));
-        this.activeKey = await getActive();
+        const storedKeys = new Set(Object.values(await get()));
+        const activeAlias = await getActive();
+        this.storedKeys = storedKeys;
+        // The stored alias can name an account this vault does not hold, as it does after a
+        // restore (#502). Held here it would be shown as the active account, so it is dropped.
+        this.activeKey = Array.from(storedKeys).some((key) => key.alias === activeAlias)
+          ? activeAlias
+          : undefined;
         this.hydration = 'ready';
       } catch (error) {
         // A read that threw has told us nothing about the vault, so the accounts stay unhydrated

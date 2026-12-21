@@ -9,6 +9,7 @@ import RemoteImagesNotice from '@/components/shared/RemoteImagesNotice.vue';
 import CurrentRequest from '@/components/sidebar/CurrentRequest.vue';
 import PendingRequestList from '@/components/sidebar/PendingRequestList.vue';
 import RemoteSignerAuthNotice from '@/components/sidebar/RemoteSignerAuthNotice.vue';
+import SidebarChooseAccount from '@/components/sidebar/SidebarChooseAccount.vue';
 import SidebarSetup from '@/components/sidebar/SidebarSetup.vue';
 import SidebarUnlock from '@/components/sidebar/SidebarUnlock.vue';
 import SidebarVaultStatusError from '@/components/sidebar/SidebarVaultStatusError.vue';
@@ -167,6 +168,12 @@ watch([() => activeStoredKey.value?.id, () => current.value?.id], () => resetRem
  */
 const showNoAccount = computed(() => accountStore.hasNoAccounts);
 
+/**
+ * The vault was read and holds accounts, none of them active, as after a restore (#502). This fell
+ * through to the "not read yet" spinner, which never stopped. The panel asks rather than choosing.
+ */
+const showChooseAccount = computed(() => accountStore.needsActiveAccount);
+
 function openInTab(path: string): void {
   const url = chrome.runtime.getURL(`www/index.html#${path}`);
   void chrome.tabs.create({ url });
@@ -255,6 +262,9 @@ onMounted(async () => {
           @click="openInTab('/keys')"
         />
       </div>
+
+      <!-- Read, holding accounts, none active: a restore leaves it so, and the user chooses (#502). -->
+      <SidebarChooseAccount v-else-if="showChooseAccount" />
 
       <!-- The vault has not been read yet, which is not the same as holding no accounts (#211). -->
       <div v-else class="sidebar-home__empty" role="status">

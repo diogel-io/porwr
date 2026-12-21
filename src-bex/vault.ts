@@ -6,7 +6,7 @@ import {
 } from '@/services/crypto';
 import { db } from '@/services/database';
 import { describeError, LogLevel, logService } from '@/services/log-service';
-import { storageService, VAULT_UNLOCKED } from '@/services/storage-service';
+import { NOSTR_ACTIVE, storageService, VAULT_UNLOCKED } from '@/services/storage-service';
 import { ErrorCode } from '@/types/error-codes.d';
 
 let vaultKey: CryptoKey | null = null;
@@ -526,12 +526,31 @@ const isPorwrVault = (vaultData: unknown): boolean =>
   Array.isArray((vaultData as { accounts?: unknown }).accounts);
 
 /**
+ * Forgets which account was active, after a restore (#502).
+ *
+ * A backup holds the accounts but not which one was active, which is kept apart from the vault. The
+ * alias left behind names an account of the replaced vault, or nothing, and an alias is no proof of
+ * identity: the backup may hold a different key under the same name. So no account is active until
+ * the user chooses one, and the panel asks them to. A failure here does not undo a restore that has
+ * been written; the panel ignores an alias the vault does not hold either way.
+ */
+async function forgetActiveAccount(): Promise<void> {
+  try {
+    await storageService.remove(NOSTR_ACTIVE);
+  } catch (error) {
+    logService.log(LogLevel.WARN, '[Vault] Could not clear the active account after a restore', {
+      error: describeError(error),
+    });
+  }
+}
+
+/**
  * Replaces the vault with a backup, but only once `password` is proven to open it (#313).
  *
  * The backup is decrypted here first, checked, and the result dropped. A wrong password, a backup
  * that is not a Porwr vault, or a failed write leaves the current vault and its unlock session as
  * they were. Only a successful write locks the vault, through `lockVault`, so anything holding the
- * old vault's material drops it too.
+ * old vault's material drops it too, and forgets which account was active (#502).
  *
  * An existing vault is replaced only with `replaceExisting`, which Keys > Restore vault sends and
  * the panel's first-run restore does not (#485). Without it, a vault already there is refused with
@@ -576,6 +595,7 @@ export async function importVault(
     // Refused, nothing is written and nothing is locked: the vault that is there stays as it was.
     if (!(await writeVault(encryptedData, replaceExisting))) return vaultAlreadyExists();
 
+    await forgetActiveAccount();
     await lockVault();
 
     return { success: true };

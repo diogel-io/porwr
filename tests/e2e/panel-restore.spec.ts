@@ -1,7 +1,13 @@
 import type { Page, Worker } from '@playwright/test';
 
 import { expect, test } from './fixtures/extension';
-import { createVault, lockVault, seedAccount, VAULT_PASSWORD } from './fixtures/vault';
+import {
+  createVault,
+  lockVault,
+  seedAccount,
+  TEST_ACCOUNT,
+  VAULT_PASSWORD,
+} from './fixtures/vault';
 
 /**
  * Restoring a vault from the panel on first run (#482).
@@ -59,6 +65,13 @@ const backupFile = (encryptedData: string) => ({
   buffer: Buffer.from(JSON.stringify({ version: 1, encryptedData, exportedAt: '2026-12-17' })),
 });
 
+/**
+ * Forgets which account was active, as a new browser would not know it. The vault is not the only
+ * thing a fresh profile lacks: `nostr:active` lives in local storage, outside the vault (#502).
+ */
+const forgetActiveAccount = (background: Worker) =>
+  background.evaluate(() => chrome.storage.local.remove('nostr:active'));
+
 /** Makes a backup holding one account, then removes the vault it came from. */
 async function backupThenForget(
   openPage: (hash: string) => Promise<Page>,
@@ -70,6 +83,7 @@ async function backupThenForget(
   const [backup] = await storedVaults(background);
   await lockVault(page);
   await forgetVault(background);
+  await forgetActiveAccount(background);
   await page.close();
   expect(backup).toBeTruthy();
   expect(await storedVaults(background)).toEqual([]);
@@ -122,12 +136,57 @@ test.describe('restoring a vault from the panel (#482)', () => {
 
     await panel.getByLabel('Password', { exact: true }).fill(VAULT_PASSWORD);
     await panel.getByRole('button', { name: 'Unlock', exact: true }).click();
+    // The backup does not say which account was active, so the panel asks (#502).
+    await expect(panel.getByTestId('sidebar-choose-account')).toBeVisible({ timeout: 15_000 });
+    await panel.getByRole('button', { name: TEST_ACCOUNT.alias, exact: true }).click();
     await expect(panel.locator('.sidebar-home__account')).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByText('No active account')).toHaveCount(0);
 
     // All of it in the panel.
     expect(panel.url()).toContain('#/sidebar');
     expect(context.pages()).toHaveLength(tabsBefore);
+  });
+
+  /**
+   * #502. The backup holds its accounts but not which one was active, and a new browser has none,
+   * so after unlocking the panel span on "Loading accounts..." under a header that said "No
+   * account configured". It now asks the user to choose, and shows the account they chose.
+   */
+  test('after restoring in a fresh profile, asks which account to use instead of spinning', async ({
+    openPage,
+    background,
+  }) => {
+    const backup = await backupThenForget(openPage, background);
+    const panel = await openPage('/sidebar');
+
+    await chooseRestore(panel);
+    await restoreBackup(panel, backup, VAULT_PASSWORD);
+    await expect(panel.locator('.sidebar-unlock')).toBeVisible({ timeout: 20_000 });
+    await panel.getByLabel('Password', { exact: true }).fill(VAULT_PASSWORD);
+    await panel.getByRole('button', { name: 'Unlock', exact: true }).click();
+
+    const choose = panel.getByTestId('sidebar-choose-account');
+    await expect(choose).toBeVisible({ timeout: 15_000 });
+    await expect(choose.getByRole('heading', { name: 'Choose an account' })).toBeFocused();
+    await expect(panel.getByText('Loading accounts...')).toHaveCount(0);
+    // "No account configured" is for a vault with no accounts, and this one has one.
+    const header = panel.locator('.account-switcher__alias');
+    await expect(header).toHaveText('Choose an account');
+    await expect(panel.getByText('No account configured')).toHaveCount(0);
+
+    // Nothing was chosen for the user.
+    expect(
+      await background.evaluate(() => chrome.storage.local.get('nostr:active')),
+    ).not.toHaveProperty('nostr:active');
+
+    await choose.getByRole('button', { name: TEST_ACCOUNT.alias, exact: true }).click();
+
+    await expect(panel.locator('.sidebar-home__account')).toBeVisible({ timeout: 15_000 });
+    await expect(choose).toHaveCount(0);
+    await expect(header).toHaveText(TEST_ACCOUNT.alias);
+    expect(await background.evaluate(() => chrome.storage.local.get('nostr:active'))).toEqual({
+      'nostr:active': TEST_ACCOUNT.alias,
+    });
   });
 
   test('refuses a file that is not a Porwr backup and makes no vault', async ({

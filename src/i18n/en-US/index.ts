@@ -1018,6 +1018,12 @@ export default {
       nothingCreated: 'No vault was created.',
       success: "Your vault was restored. Unlock it with the backup's password.",
     },
+    // A vault restored from a backup holds its accounts but not which one was active (#502).
+    chooseAccount: {
+      title: 'Choose an account',
+      body: 'Your vault holds these accounts, and none of them is active yet. Choose the one new sites will use.',
+      listLabel: 'Accounts in your vault',
+    },
     accountSwitcher: {
       ariaLabel: 'Signing identity for new sites',
       current: 'New sites will use',
@@ -1025,6 +1031,8 @@ export default {
       // control that implied otherwise would mislead about which key signs what (#116, S10).
       scope: 'Sites already connected keep the identity they were given.',
       none: 'No account configured',
+      // The vault holds accounts, none of them active, as after a restore (#502).
+      choose: 'Choose an account',
       manage: 'Manage keys',
       switched: 'New sites will use {alias}',
     },

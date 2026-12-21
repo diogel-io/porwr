@@ -20,7 +20,20 @@ const accountStore = useAccountStore();
 
 const accounts = computed<AccountSummary[]>(() => Array.from(accountStore.storedKeys));
 
-const activeAlias = computed(() => accountStore.activeKey);
+/**
+ * The active account's alias, only when the vault holds it. A stored alias can outlive its account,
+ * as it does after a restore, and the header must never name an account that is not there (#502).
+ */
+const activeAlias = computed(() => accountStore.activeAccount?.alias);
+
+/** "No account configured" is said only of a vault with no accounts; otherwise one is chosen. */
+const label = computed(
+  () =>
+    activeAlias.value ??
+    (accounts.value.length > 0
+      ? t('sidebar.accountSwitcher.choose')
+      : t('sidebar.accountSwitcher.none')),
+);
 
 const hasChoice = computed(() => accounts.value.length > 1);
 
@@ -49,7 +62,7 @@ function openKeys(): void {
     :title="t('sidebar.accountSwitcher.ariaLabel')"
   >
     <span class="account-switcher__alias">
-      {{ activeAlias ?? t('sidebar.accountSwitcher.none') }}
+      {{ label }}
     </span>
     <q-icon name="expand_more" size="xs" />
 

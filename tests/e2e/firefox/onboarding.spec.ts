@@ -163,6 +163,22 @@ test.describe('onboarding in Firefox', () => {
       await (
         await driver.findElement({ css: '.sidebar-unlock__actions .q-btn:last-child' })
       ).click();
+      // The backup does not say which account was active, so the panel asks (#502).
+      const prompt = await driver.wait(
+        until.elementLocated({ css: '[data-testid="sidebar-choose-account"]' }),
+        30_000,
+        'the panel never asked which restored account to use',
+      );
+      expect(await driver.findElements({ css: '.sidebar-home__account' })).toHaveLength(0);
+      expect(
+        await inPage<Record<string, unknown>>(
+          driver,
+          'browser.storage.local.get("nostr:active").then(done);',
+        ),
+      ).not.toHaveProperty('nostr:active');
+      const [option] = await prompt.findElements({ css: '.sidebar-choose-account__option' });
+      expect(await option?.getText()).toBe(TEST_ACCOUNT.alias);
+      await option?.click();
       await driver.wait(
         until.elementLocated({ css: '.sidebar-home__account' }),
         30_000,
