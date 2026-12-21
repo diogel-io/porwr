@@ -80,6 +80,36 @@ describe('moving protected state out of content-script storage', () => {
     expect(local.has('vault:auto-lock-minutes')).toBe(false);
   });
 
+  it('moves once: an old key written after the move is deleted, never copied', async () => {
+    await expect(migrateProtectedStorage()).resolves.toBe(0);
+    expect(protectedStore.get('protected:legacy-move-done')).toBe(true);
+
+    local.set('nostr:permissions', [GRANT]);
+    local.set('nostr:site-bindings', [{ origin: 'https://example.com', pubkey: 'a'.repeat(64) }]);
+    local.set('vault:auto-lock-minutes', 0);
+
+    await expect(migrateProtectedStorage()).resolves.toBe(0);
+
+    expect(protectedStore.has('protected:permissions')).toBe(false);
+    expect(protectedStore.has('protected:site-bindings')).toBe(false);
+    expect(protectedStore.has('protected:auto-lock-minutes')).toBe(false);
+    expect(local.size).toBe(0);
+    expect(clearPermissionCache).not.toHaveBeenCalled();
+  });
+
+  it('counts an install that already has a protected last-activity time as moved', async () => {
+    protectedStore.set('protected:last-activity', 1234);
+    local.set('nostr:permissions', [GRANT]);
+    local.set('vault:auto-lock-minutes', 0);
+
+    await expect(migrateProtectedStorage()).resolves.toBe(0);
+
+    expect(protectedStore.has('protected:permissions')).toBe(false);
+    expect(protectedStore.has('protected:auto-lock-minutes')).toBe(false);
+    expect(protectedStore.get('protected:legacy-move-done')).toBe(true);
+    expect(local.size).toBe(0);
+  });
+
   it('deletes old keys even when there is nothing to copy', async () => {
     await expect(migrateProtectedStorage()).resolves.toBe(0);
 

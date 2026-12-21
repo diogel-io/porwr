@@ -40,8 +40,8 @@ import {
   resolveSigningAccount,
 } from './services/signing-account';
 import { sweepSiteStateForRemovedAccounts } from './services/connected-sites';
-import { decideRouting, type RawMessage } from './services/message-routing';
-import { classifySender, originOf } from './services/sender-policy';
+import { observeExtensionMessages } from './services/extension-channel';
+import { originOf } from './services/sender-policy';
 import { observePageRequests, type PageActionHandlers } from './services/page-channel';
 import { observeWalletConnectPopups } from './services/wallet-connect-popup';
 import { lockDownSessionStorage } from './services/session-storage-lock';
@@ -349,53 +349,20 @@ chrome.action?.onClicked?.addListener((tab) => {
   });
 });
 
-// The channel Porwr's own pages use. The browser fills in `sender`, so it — not anything in the
-// payload — decides whether the message came from an extension page. Content scripts, which run in
-// a website's renderer, and anything else are refused before dispatch (#240).
+// The channel Porwr's own pages use (`services/extension-channel.ts`). It waits for start-up before
+// it dispatches anything, as the page channel does.
 const EXTENSION_ORIGIN = originOf(chrome.runtime.getURL(''));
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  const decision = decideRouting(
-    message as RawMessage,
-    classifySender(sender, chrome.runtime.id, EXTENSION_ORIGIN),
-  );
-
-  if (!decision.dispatch) {
-    sendResponse({ success: false, error: decision.error });
-    return true;
-  }
-
+observeExtensionMessages(
   // The untyped boundary. A raw runtime message is whatever the sender put on the wire, so the
-  // payload is asserted into the dispatcher's shape here and nowhere deeper — the dispatcher's
+  // payload is asserted into the dispatcher's shape here and nowhere deeper: the dispatcher's
   // switch is what actually decides whether the action is one we serve.
-  void dispatchMessage(
-    decision.type as BridgeAction,
-    decision.payload as BridgeRequestMap[BridgeAction],
-    decision.origin,
-  )
-    .then((response) => {
-      /*
-       * `undefined` means the dispatcher serves no such action, and staying silent is right —
-       * the behaviour this listener has had since it replaced a chain of `message.type ===`
-       * branches that simply fell through.
-       *
-       * `null` is an answer. The queue is empty, the tab has no known origin, the request carries
-       * no content. Withholding those left the caller holding a promise that never settled: the
-       * panel kept showing a request the user had already approved, because the read that would
-       * have cleared it never came back (#195).
-       */
-      if (response !== undefined) {
-        sendResponse(response);
-      }
-    })
-    .catch((error: unknown) => {
-      sendResponse({
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  return true;
-});
+  (type, payload, origin) =>
+    dispatchMessage(type as BridgeAction, payload as BridgeRequestMap[BridgeAction], origin),
+  chrome.runtime.id,
+  EXTENSION_ORIGIN,
+  initialized,
+);
 
 /**
  * A WebLN failure rejects the site's promise rather than resolving it (porwr#370).

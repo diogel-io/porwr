@@ -360,8 +360,9 @@ public issue or pull request.
   Hub's reply, is T35 in `docs/threat-model.md`.
 - NIP-47 requests use NIP-44 whenever the wallet advertises it. NIP-46 requests always use NIP-44,
   and go only to the relays a remote signer's connection names that pass `normalizeRelayUrl`.
-- A remote signer's `auth_url` is never fetched or opened automatically. It is `https:` only, shown on
-  Porwr's panel as text, and opened in a new tab only when the user clicks it (D13).
+- A remote signer's `auth_url` is never fetched or opened automatically. It is `https:` only, with
+  no user name or password, shown on Porwr's panel as text, and opened in a new tab only when the
+  user clicks it (D13).
 - Show an image that a profile or relay names only through `RemoteImage`
   (`src/components/shared/RemoteImage.vue`), never an `<img>` or `<q-img>` that binds its own
   `src`. It holds the image back while "Load remote images" is off (T32), and

@@ -93,6 +93,18 @@ describe('a remote-signer account', () => {
     expect(event).not.toHaveProperty('extra');
   });
 
+  it.each([
+    ['tags', { kind: 1, content: 'hello', created_at: 1_700_000_000 }],
+    ['a timestamp', { kind: 1, content: 'hello', tags: [] }],
+    ['content', { kind: 1, tags: [], created_at: 1_700_000_000 }],
+  ])('sends nothing to the signer for an event without %s', async (_name, event) => {
+    await expect(
+      signerFor(remote, { origin: 'https://site.example' }).signEvent(event as never),
+    ).rejects.toThrow('incomplete');
+
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('maps every encryption method to its NIP-46 call', async () => {
     request.mockResolvedValue('answer');
     const signer = signerFor(remote, { origin: 'https://site.example' });

@@ -215,7 +215,11 @@ describe('the requesting page going away', () => {
     const { port, send, disconnect } = fakePort(SITE);
     servePagePort(port, handlers, ID, EXTENSION);
 
-    send({ id: '1', action: 'nostr.signEvent', payload: { event: { kind: 1 } } });
+    send({
+      id: '1',
+      action: 'nostr.signEvent',
+      payload: { event: { kind: 1, content: '', tags: [], created_at: 0 } },
+    });
     await settle();
     expect(signal?.aborted).toBe(false);
 
@@ -238,8 +242,16 @@ describe('the requesting page going away', () => {
     servePagePort(first.port, handlers, ID, EXTENSION);
     servePagePort(second.port, handlers, ID, EXTENSION);
 
-    first.send({ id: '1', action: 'nostr.signEvent', payload: { event: { kind: 1 } } });
-    second.send({ id: '2', action: 'nostr.signEvent', payload: { event: { kind: 1 } } });
+    first.send({
+      id: '1',
+      action: 'nostr.signEvent',
+      payload: { event: { kind: 1, content: '', tags: [], created_at: 0 } },
+    });
+    second.send({
+      id: '2',
+      action: 'nostr.signEvent',
+      payload: { event: { kind: 1, content: '', tags: [], created_at: 0 } },
+    });
     await settle();
     first.disconnect();
 
@@ -340,6 +352,16 @@ describe('page payload ceilings (D18, #372)', () => {
     ['nostr.signEvent', { event: 'not an event' }],
     ['nostr.signEvent', { event: event({ content: 42 }) }],
     ['nostr.signEvent', { event: event({ content: '', tags: 'not tags' }) }],
+    // An event to sign is complete before it is queued: nothing is left for a signer to fill in.
+    ['nostr.signEvent', { event: { kind: 1, content: '', created_at: 0 } }],
+    ['nostr.signEvent', { event: { kind: 1, tags: [], created_at: 0 } }],
+    ['nostr.signEvent', { event: { kind: 1, content: '', tags: [] } }],
+    ['nostr.signEvent', { event: event({ content: '', tags: [null] }) }],
+    ['nostr.signEvent', { event: event({ content: '', tags: [['p', 1]] }) }],
+    ['nostr.signEvent', { event: event({ content: '', tags: ['p'] }) }],
+    ['nostr.signEvent', { event: event({ content: '', created_at: 1.5 }) }],
+    ['nostr.signEvent', { event: event({ content: '', created_at: '1700000000' }) }],
+    ['nostr.signEvent', { event: event({ content: '', created_at: -1 }) }],
     ['nostr.nip04.encrypt', { pubkey: PUBKEY, plaintext: ['x'] }],
     ['nostr.nip44.decrypt', { pubkey: PUBKEY }],
   ])('refuses a wrong-typed %s payload', async (action, payload) => {

@@ -19,9 +19,16 @@ export const PROTECTED_LAST_ACTIVITY = 'protected:last-activity' as const;
  */
 export const PROTECTED_LOAD_REMOTE_IMAGES = 'protected:load-remote-images' as const;
 
+/**
+ * Set once the values that used to live in `chrome.storage.local` have been moved here. Nothing is
+ * copied from there again after it is set (`src-bex/services/protected-storage-migration.ts`).
+ */
+export const PROTECTED_LEGACY_MOVE_DONE = 'protected:legacy-move-done' as const;
+
 export type ProtectedKey =
   | typeof PROTECTED_PERMISSIONS
   | typeof PROTECTED_SITE_BINDINGS
   | typeof PROTECTED_AUTO_LOCK_MINUTES
   | typeof PROTECTED_LAST_ACTIVITY
-  | typeof PROTECTED_LOAD_REMOTE_IMAGES;
+  | typeof PROTECTED_LOAD_REMOTE_IMAGES
+  | typeof PROTECTED_LEGACY_MOVE_DONE;

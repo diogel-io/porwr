@@ -41,20 +41,51 @@ watch(
 
 const event = computed(() => props.content?.event ?? null);
 
-const rawContent = computed(() => event.value?.content ?? props.content?.contentDescription ?? '');
+const rawContent = computed(() => {
+  const content: unknown = event.value?.content ?? props.content?.contentDescription;
+  return typeof content === 'string' ? content : '';
+});
+
+/**
+ * The formatted view of the event, or null when it cannot be built. The formatters expect a
+ * well-formed event; one that is not must still be shown, so it is shown in full instead.
+ */
+const formatted = computed(() => {
+  if (!event.value) return { fields: [], content: rawContent.value };
+  try {
+    return { fields: formatEventFields(event.value), content: formattedContent(event.value) };
+  } catch {
+    return null;
+  }
+});
+
+watch(
+  [formatted, mode],
+  ([value, current]) => {
+    if (value === null && current === 'formatted') mode.value = 'full';
+  },
+  { immediate: true },
+);
 
 // A repost's formatted view is rows, not its embedded JSON, so there is nothing to expand there.
 const modeContent = computed(() =>
-  mode.value === 'formatted' && event.value ? formattedContent(event.value) : rawContent.value,
+  mode.value === 'formatted' && formatted.value ? formatted.value.content : rawContent.value,
 );
 
 const truncated = computed(() => truncateForPreview(modeContent.value));
 
 const shownContent = computed(() => (expanded.value ? modeContent.value : truncated.value.text));
 
-const formattedFields = computed(() => (event.value ? formatEventFields(event.value) : []));
+const formattedFields = computed(() => formatted.value?.fields ?? []);
 
 const fullEventJson = computed(() => (event.value ? JSON.stringify(event.value, null, 2) : ''));
+
+const modes = computed(() => [
+  // Not offered for an event the formatted view cannot show.
+  ...(formatted.value ? [{ label: t('request.preview.formatted'), value: 'formatted' }] : []),
+  { label: t('request.preview.raw'), value: 'raw' },
+  { label: t('request.preview.full'), value: 'full' },
+]);
 </script>
 
 <template>
@@ -67,14 +98,10 @@ const fullEventJson = computed(() => (event.value ? JSON.stringify(event.value, 
       unelevated
       spread
       class="request-preview__modes"
-      :options="[
-        { label: t('request.preview.formatted'), value: 'formatted' },
-        { label: t('request.preview.raw'), value: 'raw' },
-        { label: t('request.preview.full'), value: 'full' },
-      ]"
+      :options="modes"
     />
 
-    <div v-if="mode === 'formatted'" class="request-preview__body">
+    <div v-if="mode === 'formatted' && formatted" class="request-preview__body">
       <div v-for="field in formattedFields" :key="field.label" class="request-preview__field">
         <span class="request-preview__field-label">{{ field.label }}</span>
         <span class="request-preview__field-value">{{ field.value }}</span>

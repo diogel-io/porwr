@@ -99,3 +99,19 @@ describe('a repost request (kind 6, #323)', () => {
     expect(wrapper.find('pre').text()).toContain('{"id"');
   });
 });
+
+// The page channel refuses an incomplete event before it is queued. If one reached the panel all
+// the same, the user must still see what they are asked to sign.
+describe('an event the formatted view cannot show', () => {
+  it.each([
+    ['no tags', { kind: 1, created_at: 1_700_000_000, content: 'hidden text' }],
+    ['a tag that is not a list', { kind: 1, created_at: 1, tags: [null], content: 'hidden text' }],
+    ['no content', { kind: 9734, created_at: 1, tags: [['amount', '21000']] }],
+  ])('is shown in full when it has %s', (_name, event) => {
+    const wrapper = mountPreview({ allowRemember: true, event: event as never });
+
+    expect(wrapper.find('pre').text()).toBe(JSON.stringify(event, null, 2));
+    expect(wrapper.find('.mode-formatted').exists()).toBe(false);
+    expect(wrapper.find('.mode-full').exists()).toBe(true);
+  });
+});

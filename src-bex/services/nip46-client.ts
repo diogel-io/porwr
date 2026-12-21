@@ -104,12 +104,16 @@ export function allowedSignerRelays(connection: Pick<RemoteSignerConnection, 're
   return relays;
 }
 
-/** An `auth_url` the panel may show and open: `https:` only, and of bounded length. */
+/**
+ * An `auth_url` the panel may show and open: `https:` only, of bounded length, and with no user
+ * name or password, so the host the user reads is the host that opens.
+ */
 export function acceptableAuthUrl(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > MAX_AUTH_URL_LENGTH) return null;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && url.hostname ? url.toString() : null;
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return null;
+    return url.toString();
   } catch {
     return null;
   }

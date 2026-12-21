@@ -9,6 +9,7 @@ import {
   hasProtected,
   PROTECTED_AUTO_LOCK_MINUTES,
   PROTECTED_LAST_ACTIVITY,
+  PROTECTED_LEGACY_MOVE_DONE,
   PROTECTED_PERMISSIONS,
   PROTECTED_SITE_BINDINGS,
   setProtected,
@@ -27,24 +28,44 @@ export const MOVED_KEYS: ReadonlyArray<readonly [string, ProtectedKey]> = [
 ];
 
 /**
+ * Whether the move has already happened on this install.
+ *
+ * The marker says so. An install that moved its values before the marker existed has a protected
+ * last-activity time, which every unlock and every use of Porwr's own pages writes, so that counts
+ * as moved too.
+ */
+async function alreadyMoved(): Promise<boolean> {
+  return (
+    (await hasProtected(PROTECTED_LEGACY_MOVE_DONE)) ||
+    (await hasProtected(PROTECTED_LAST_ACTIVITY))
+  );
+}
+
+/**
  * Move grants, bindings and auto-lock state out of `chrome.storage.local` (#140).
  *
- * Run at background start, before anything reads them. A value is copied only when the protected
- * store has none, so a page that writes the old key later can never overwrite the real one. The old
- * keys are then deleted every time, so nothing left there, or planted there, is read again.
+ * Run at background start, before anything reads them. The move happens once per install: after
+ * it, nothing in the old keys is ever copied, whatever the protected store holds. During it, a
+ * value is copied only when the protected store has none. The old keys are deleted every time, so
+ * nothing left there, or written there later, is read again.
  *
- * Copied values are not trusted: each owner validates what it reads, so a planted grant that breaks
- * the rules is dropped on load (`migrateGrants`), and the auto-lock values are clamped.
+ * Copied values are not trusted: each owner validates what it reads, so a grant that breaks the
+ * rules is dropped on load (`migrateGrants`), and the auto-lock values are clamped.
  */
 export async function migrateProtectedStorage(): Promise<number> {
   const legacy = await storageService.getMultiple(MOVED_KEYS.map(([oldKey]) => oldKey));
   let copied = 0;
 
-  for (const [oldKey, newKey] of MOVED_KEYS) {
-    if (legacy[oldKey] === undefined || (await hasProtected(newKey))) continue;
-    await setProtected(newKey, legacy[oldKey]);
-    copied += 1;
+  if (!(await alreadyMoved())) {
+    for (const [oldKey, newKey] of MOVED_KEYS) {
+      if (legacy[oldKey] === undefined || (await hasProtected(newKey))) continue;
+      await setProtected(newKey, legacy[oldKey]);
+      copied += 1;
+    }
   }
+  // Written before the old keys go: if this fails, the next start moves again rather than losing
+  // what was there, and if the delete fails, the next start deletes without copying.
+  await setProtected(PROTECTED_LEGACY_MOVE_DONE, true);
 
   await storageService.remove(MOVED_KEYS.map(([oldKey]) => oldKey));
 
