@@ -28,6 +28,12 @@ export default {
     noAccountsAvailableDesc:
       'Create an account from Key Management before using Porwr as a signer.',
     loading: 'Loading accounts...',
+    readFailed: {
+      title: "Porwr couldn't read your accounts",
+      panelBody: 'Nothing has been changed. Try again, or close and reopen the panel.',
+      tabBody: 'Nothing has been changed. Try again, or reload this page.',
+      action: 'Try again',
+    },
     noActiveAccount: 'No active account',
     noActiveAccountDesc: 'Select or create an account on the Keys page.',
     profileName: 'Profile Name',

@@ -4,6 +4,7 @@ import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 
 import useAccountStore from '@/stores/account-store';
+import AccountsReadError from '@/components/shared/AccountsReadError.vue';
 import ProfileView from '@/components/shared/ProfileView.vue';
 import RemoteImagesNotice from '@/components/shared/RemoteImagesNotice.vue';
 import CurrentRequest from '@/components/sidebar/CurrentRequest.vue';
@@ -173,6 +174,7 @@ const showNoAccount = computed(() => accountStore.hasNoAccounts);
  * through to the "not read yet" spinner, which never stopped. The panel asks rather than choosing.
  */
 const showChooseAccount = computed(() => accountStore.needsActiveAccount);
+const showAccountsReadError = computed(() => accountStore.readFailed);
 
 function openInTab(path: string): void {
   const url = chrome.runtime.getURL(`www/index.html#${path}`);
@@ -265,6 +267,9 @@ onMounted(async () => {
 
       <!-- Read, holding accounts, none active: a restore leaves it so, and the user chooses (#502). -->
       <SidebarChooseAccount v-else-if="showChooseAccount" />
+
+      <!-- Unlocked, but the accounts could not be read: neither "none" nor "loading" is true (#504). -->
+      <AccountsReadError v-else-if="showAccountsReadError" surface="panel" />
 
       <!-- The vault has not been read yet, which is not the same as holding no accounts (#211). -->
       <div v-else class="sidebar-home__empty" role="status">

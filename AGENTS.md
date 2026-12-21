@@ -244,7 +244,8 @@ only, and `nostrconnect://` is not implemented.
 - Components in `src/components/` follow the same surface split, one convention throughout:
   `sidebar/`, `dashboard/` (with `dashboard/key-management/` for that feature group),
   `extension/`, and `shared/` for the components more than one surface reaches
-  (`DiogelLogo`, `AccountDropdown`, `ProfileView`, `RemoteImage`, `RemoteImagesNotice`). No
+  (`AccountsReadError`, `DiogelLogo`, `AccountDropdown`, `ProfileView`, `RemoteImage`,
+  `RemoteImagesNotice`). No
   component sits at the top level.
   A component used by a second surface moves to `shared/` rather than being imported across
   surface directories.

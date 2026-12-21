@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   isVaultUnlocked: vi.fn(),
+  readVaultUnlocked: vi.fn(),
   getVaultView: vi.fn(),
   sendBexMessage: vi.fn(),
   storageGet: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/services/vault-service', () => ({
   isVaultUnlocked: mocks.isVaultUnlocked,
+  readVaultUnlocked: mocks.readVaultUnlocked,
   getVaultView: mocks.getVaultView,
   sendBexMessage: mocks.sendBexMessage,
 }));
@@ -44,11 +46,12 @@ const BOB = { id: 'b'.repeat(64), alias: 'bob', createdAt: '2026-01-02' };
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.isVaultUnlocked.mockResolvedValue(true);
+  mocks.readVaultUnlocked.mockResolvedValue(true);
 });
 
 describe('dexie-storage get', () => {
   it('returns an empty object when the vault is locked, without asking the background', async () => {
-    mocks.isVaultUnlocked.mockResolvedValue(false);
+    mocks.readVaultUnlocked.mockResolvedValue(false);
 
     await expect(get()).resolves.toEqual({});
     expect(mocks.getVaultView).not.toHaveBeenCalled();
@@ -60,10 +63,18 @@ describe('dexie-storage get', () => {
     await expect(get()).resolves.toEqual({ alice: ALICE, bob: BOB });
   });
 
-  it('returns an empty object when the view cannot be read', async () => {
-    mocks.getVaultView.mockRejectedValue(new Error('Vault is locked'));
+  // A failed read is not an empty vault: answering `{}` told the Keys page there were no keys (#504).
+  it('rejects when the view cannot be read', async () => {
+    mocks.getVaultView.mockRejectedValue(new Error('No response from background'));
 
-    await expect(get()).resolves.toEqual({});
+    await expect(get()).rejects.toThrow('No response from background');
+  });
+
+  it('rejects when it cannot ask whether the vault is unlocked, rather than taking it as locked', async () => {
+    mocks.readVaultUnlocked.mockRejectedValue(new Error('No response from background'));
+
+    await expect(get()).rejects.toThrow('No response from background');
+    expect(mocks.getVaultView).not.toHaveBeenCalled();
   });
 });
 

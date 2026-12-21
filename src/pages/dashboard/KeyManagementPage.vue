@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import useAccountStore from '@/stores/account-store';
 import KeyManagementTable from '@/components/dashboard/key-management/KeyManagementTable.vue';
+import AccountsReadError from '@/components/shared/AccountsReadError.vue';
 import CardNotice from '@/components/dashboard/CardNotice.vue';
 import VaultBackupCard from '@/components/dashboard/key-management/VaultBackupCard.vue';
 
@@ -51,7 +52,12 @@ onMounted(async () => {
       <q-separator inset />
 
       <q-card-section>
-        <key-management-table :keys="storedKeys" />
+        <!--
+          A failed read says nothing about the vault, so neither the list nor "No keys are registered
+          yet." is shown for it (#504).
+        -->
+        <accounts-read-error v-if="accountStore.readFailed" surface="tab" />
+        <key-management-table v-else :keys="storedKeys" />
       </q-card-section>
     </q-card>
 

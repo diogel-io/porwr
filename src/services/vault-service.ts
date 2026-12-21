@@ -88,6 +88,21 @@ export async function isVaultUnlocked(): Promise<boolean> {
 }
 
 /**
+ * Whether the vault is unlocked, for a caller that must tell "locked" from "could not ask" (#504).
+ *
+ * `isVaultUnlocked` answers `false` when the background could not be asked, which reads the same as
+ * a locked vault. A surface that would then report "no accounts" must not take that answer, so this
+ * throws instead when the call fails or comes back without a yes or no.
+ */
+export async function readVaultUnlocked(): Promise<boolean> {
+  const unlocked = await sendBexMessage('vault.isUnlocked');
+  if (typeof unlocked !== 'boolean') {
+    throw new Error('No response from background');
+  }
+  return unlocked;
+}
+
+/**
  * The vault as a page may see it: accounts by id, alias and creation date, with no private key,
  * mnemonic, passphrase or wallet secret in it (#240). Changes go through the `accounts.*` actions.
  */

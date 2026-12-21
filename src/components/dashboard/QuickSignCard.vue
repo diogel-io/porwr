@@ -96,7 +96,17 @@ function removeTag(index: number): void {
 }
 
 async function loadOptions(): Promise<void> {
-  const [loadedAccounts, activeAlias] = await Promise.all([listQuickSignAccounts(), getActive()]);
+  let loadedAccounts: Awaited<ReturnType<typeof listQuickSignAccounts>>;
+  let activeAlias: string | undefined;
+  try {
+    [loadedAccounts, activeAlias] = await Promise.all([listQuickSignAccounts(), getActive()]);
+  } catch {
+    // The accounts could not be read (#504). That is not an empty vault, so say so rather than
+    // offering no accounts.
+    errorMessage.value = t('dashboard.widgets.quickSign.states.error');
+    relayState.value = 'ready';
+    return;
+  }
 
   accounts.value = loadedAccounts;
 
@@ -122,7 +132,16 @@ async function loadRelays(): Promise<void> {
   relayOptions.value = [];
   selectedRelayUrls.value = [];
 
-  const result = await listQuickSignAccountRelayUrls(accountAlias.value);
+  let result: Awaited<ReturnType<typeof listQuickSignAccountRelayUrls>>;
+  try {
+    result = await listQuickSignAccountRelayUrls(accountAlias.value);
+  } catch {
+    // Reading the account failed before any relay was asked (#504).
+    if (request !== relayRequest) return;
+    errorMessage.value = t('dashboard.widgets.quickSign.states.error');
+    relayState.value = 'ready';
+    return;
+  }
   if (request !== relayRequest) {
     return;
   }
@@ -148,6 +167,15 @@ async function openPreview(): Promise<void> {
   successMessage.value = null;
   errorMessage.value = null;
 
+  try {
+    await preparePreview();
+  } catch {
+    // The accounts could not be read (#504).
+    errorMessage.value = t('dashboard.widgets.quickSign.states.error');
+  }
+}
+
+async function preparePreview(): Promise<void> {
   const availability = await getQuickSignAvailability(true, selectedRelayUrls.value);
   if (availability.state !== 'ready') {
     if (availability.state === 'locked') {
@@ -212,7 +240,14 @@ async function confirmSign(): Promise<void> {
   successMessage.value = null;
 
   try {
-    const availability = await getQuickSignAvailability(true, selectedRelayUrls.value);
+    let availability: Awaited<ReturnType<typeof getQuickSignAvailability>>;
+    try {
+      availability = await getQuickSignAvailability(true, selectedRelayUrls.value);
+    } catch {
+      // The accounts could not be read, so nothing is signed (#504).
+      errorMessage.value = t('dashboard.widgets.quickSign.states.error');
+      return;
+    }
     if (availability.state === 'locked') {
       errorMessage.value = t('dashboard.widgets.quickSign.states.locked');
       showPreviewDialog.value = true;

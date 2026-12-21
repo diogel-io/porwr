@@ -203,6 +203,25 @@ describe('quick-sign-service', () => {
     ]);
   });
 
+  it('signs nothing, and says so, when the accounts cannot be read (#504)', async () => {
+    vi.mocked(get).mockRejectedValueOnce(new Error('No response from background'));
+
+    const result = await quickSignEvent(
+      { kind: 1, content: 'hello', tags: [], created_at: 1735689600, pubkey: 'f'.repeat(64) },
+      true,
+      ['wss://relay-a.example'],
+      'alpha',
+    );
+
+    expect(result).toMatchObject({
+      success: false,
+      publishStatus: 'not-attempted',
+      error: 'Could not read the accounts.',
+    });
+    expect(signAsAccountMock).not.toHaveBeenCalled();
+    expect(poolPublishMock).not.toHaveBeenCalled();
+  });
+
   it('returns failed publish status when all relays fail', async () => {
     poolPublishMock.mockImplementation(() => [Promise.reject(new Error('relay unavailable'))]);
 
