@@ -161,6 +161,24 @@ describe('keeping the vault unlocked (#245)', () => {
     expect(state.vaultSession.size).toBe(0);
   });
 
+  // A start-up that cannot say whether auto-lock was due restores nothing, and leaves no marker
+  // saying "unlocked" over a background that is locked (#506).
+  it('starts locked, with no key or marker left, when the auto-lock check fails', async () => {
+    await (await freshWorker()).createNewVault(PASSWORD, DATA);
+
+    const restarted = await freshWorker();
+    const onLocked = vi.fn();
+    restarted.onVaultLocked(onLocked);
+    await expect(
+      restarted.restoreVaultState(() => Promise.reject(new Error('database down'))),
+    ).resolves.toBe(false);
+
+    expect(restarted.isVaultUnlocked()).toBe(false);
+    expect(state.vaultSession.size).toBe(0);
+    expect(state.session.has('vault:unlocked')).toBe(false);
+    expect(onLocked).toHaveBeenCalledTimes(1);
+  });
+
   // Pending wallet authorisations and decrypted messages listen for the lock; a worker that comes
   // back locked has to tell them too, or they outlive it (diogel-io/workspace#142).
   it('tells the lock listeners when it starts locked, but not when it restores the key', async () => {

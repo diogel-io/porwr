@@ -10,12 +10,8 @@
 import { createBridge } from '#q-app/bex/background';
 import { describeError, LogLevel, logService } from '@/services/log-service';
 import { FALLBACK_RELAYS, NOSTR_ACTIVE, storageService } from '@/services/storage-service';
-import {
-  checkAutoLock,
-  isAutoLockOverdue,
-  restoreLastActivity,
-  startAutoLockTimer,
-} from './services/auto-lock';
+import { checkAutoLock, startAutoLockTimer } from './services/auto-lock';
+import { restoreVaultAtStartup } from './services/vault-startup';
 import { initializePanelSurface, resolvePanelSurface } from './services/panel-surface';
 import {
   pruneResolvedRequests,
@@ -61,11 +57,7 @@ import type {
   BridgeError,
   StoredKey,
 } from '@/types/bridge';
-import {
-  handleVaultIsUnlocked,
-  handleVaultGetData,
-  restoreVaultState,
-} from './handlers/vault-handler';
+import { handleVaultIsUnlocked, handleVaultGetData } from './handlers/vault-handler';
 import { onVaultUnlocked } from './vault';
 import { refreshActiveAccountContacts } from './handlers/contacts';
 import {} from './handlers/permission-handler';
@@ -232,8 +224,7 @@ async function initialize(): Promise<void> {
         `[BEX] Failed to enforce log retention: ${describeError(error)}`,
       );
     });
-    await restoreLastActivity();
-    const restored = await restoreVaultState(isAutoLockOverdue);
+    const restored = await restoreVaultAtStartup();
     if (restored) {
       startAutoLockTimer();
       await checkAutoLock();
@@ -368,11 +359,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // The untyped boundary. A raw runtime message is whatever the sender put on the wire, so the
   // payload is asserted into the dispatcher's shape here and nowhere deeper — the dispatcher's
   // switch is what actually decides whether the action is one we serve.
-  void dispatchMessage(
-    decision.type as BridgeAction,
-    decision.payload as BridgeRequestMap[BridgeAction],
-    decision.origin,
-  )
+  //
+  // Dispatch waits for start-up, as the page channel does. The message that wakes a stopped worker
+  // arrives before the unlocked vault is restored, and answered then it would tell an open page the
+  // vault is locked while session storage says it is not (#506). `initialized` never rejects.
+  void initialized
+    .then(() =>
+      dispatchMessage(
+        decision.type as BridgeAction,
+        decision.payload as BridgeRequestMap[BridgeAction],
+        decision.origin,
+      ),
+    )
     .then((response) => {
       /*
        * `undefined` means the dispatcher serves no such action, and staying silent is right —

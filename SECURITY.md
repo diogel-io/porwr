@@ -88,7 +88,7 @@ A change to any of these needs the security review:
 - `src-bex/services/*`, in particular `sender-policy.ts`, `origin.ts`, `page-channel.ts`,
   `page-origin-registry.ts`, `message-routing.ts`, `request-queue.ts`, `approval-flow.ts`,
   `signing-account.ts`, `site-account.ts`, `site-binding-store.ts`, `connected-sites.ts`,
-  `auto-lock.ts`, `vault-mutation.ts`, `wallet-vault.ts`, `relay-auth.ts`, `nip17-messaging.ts`,
+  `auto-lock.ts`, `vault-startup.ts`, `vault-mutation.ts`, `wallet-vault.ts`, `relay-auth.ts`, `nip17-messaging.ts`,
   the `nip47-*` stores, and the NIP-46 remote-signer path: `nip46-client.ts`,
   `nip46-auth-challenges.ts`, `account-signer.ts`, and `account-key.ts`
 - `src-bex/background.ts`, `src-bex/dispatcher.ts`, `src-bex/content-script.ts`,

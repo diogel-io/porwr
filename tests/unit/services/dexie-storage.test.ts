@@ -57,6 +57,15 @@ describe('dexie-storage get', () => {
     expect(mocks.getVaultView).not.toHaveBeenCalled();
   });
 
+  it('rejects for a locked vault when the caller knows it to be unlocked (#506)', async () => {
+    mocks.readVaultUnlocked.mockResolvedValue(false);
+
+    await expect(get({ failIfLocked: true })).rejects.toThrow(
+      'The background reports the vault as locked',
+    );
+    expect(mocks.getVaultView).not.toHaveBeenCalled();
+  });
+
   it('returns the view’s accounts keyed by alias', async () => {
     mocks.getVaultView.mockResolvedValue({ accounts: [ALICE, BOB] });
 
