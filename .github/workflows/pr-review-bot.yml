@@ -11,10 +11,12 @@ permissions:
 
 jobs:
   review:
-    uses: threenine/.github/.github/workflows/pr-review-bot-v2.yml@7f27a25183b254cb5eba0510804d4abe50413d35
+    uses: threenine/.github/.github/workflows/pr-review-bot-v2.yml@4c83c3c5fe63596dc3ff17bb8d748b112366c18b
     secrets:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     with:
+      # The bot's scripts and agent prompts come from this commit: always the commit pinned above.
+      scripts_ref: 4c83c3c5fe63596dc3ff17bb8d748b112366c18b
       ollama_host: "http://localhost:11434"          # local Ollama reachable from the runner
       model: "qwen4-ctx3"
       runner_labels: '["self-hosted","linux","ollama","org"]'
