@@ -77,11 +77,10 @@ export async function handleBlossomUpload(
     return { success: false, error: server.error ?? 'Invalid Blossom server URL' };
   }
 
-  await storageService.set(uploadStatusKey, {
-    uploading: true,
-    error: null,
-    url: null,
-  });
+  // The status is kept in session storage, which only Porwr's own pages and this worker can read
+  // or write (`session-storage-lock.ts`): the profile page applies a finished upload it finds
+  // there, so it must be one this handler wrote.
+  await storageService.set(uploadStatusKey, { uploading: true, error: null, url: null }, 'session');
 
   // What the stored status may say about a failure: a code, never the server's text (porwr#370).
   let failure: BlossomUploadErrorCode = 'failed';
@@ -211,11 +210,11 @@ export async function handleBlossomUpload(
       throw new Error('The Blossom server returned a media URL that is not https://');
     }
 
-    await storageService.set(uploadStatusKey, {
-      uploading: false,
-      error: null,
-      url: uploadResultUrl,
-    });
+    await storageService.set(
+      uploadStatusKey,
+      { uploading: false, error: null, url: uploadResultUrl },
+      'session',
+    );
     return { success: true, data: uploadResultUrl };
   } catch (error: unknown) {
     const finalError = error instanceof Error ? error : new Error(String(error));
@@ -231,18 +230,22 @@ export async function handleBlossomUpload(
       'background',
     );
 
-    // Local storage is readable by content scripts, so only the code is kept there. The reply goes
-    // to Porwr's own page, which the user is looking at, and keeps the detail.
-    await storageService.set(uploadStatusKey, {
-      uploading: false,
-      error: failure,
-      url: null,
-    });
+    // Only the code is stored. The reply goes to Porwr's own page, which the user is looking at,
+    // and keeps the detail.
+    await storageService.set(
+      uploadStatusKey,
+      { uploading: false, error: failure, url: null },
+      'session',
+    );
 
     return { success: false, error: finalError.message };
   }
 }
 
+/**
+ * The active account, or null when the vault is locked or the user has not chosen one. None is
+ * chosen here: after a restore the panel asks which account to use (#503).
+ */
 async function getActiveStoredKey(): Promise<StoredKey | null> {
   const isUnlockedResult = await handleVaultIsUnlocked({}, '');
   if (!isUnlockedResult.success || !isUnlockedResult.data) {
@@ -250,33 +253,13 @@ async function getActiveStoredKey(): Promise<StoredKey | null> {
   }
 
   const activeAlias = await storageService.get<string>(NOSTR_ACTIVE);
-
-  if (!activeAlias) {
-    const vaultDataRes = (await handleVaultGetData({}, '')) as HandlerResult<{
-      vaultData?: VaultData;
-    }>;
-    if (vaultDataRes.success && vaultDataRes.data.vaultData) {
-      const vaultData = vaultDataRes.data.vaultData;
-      const accounts = vaultData.accounts || [];
-      if (accounts.length > 0) {
-        const fallbackAccount = accounts[0];
-        if (fallbackAccount) {
-          await storageService.set(NOSTR_ACTIVE, fallbackAccount.alias);
-          return fallbackAccount;
-        }
-      }
-    }
-    return null;
-  }
+  if (!activeAlias) return null;
 
   const vaultRes = (await handleVaultGetData({}, '')) as HandlerResult<{ vaultData?: VaultData }>;
-  if (vaultRes.success && vaultRes.data.vaultData) {
-    return (
-      vaultRes.data.vaultData.accounts?.find((account) => account.alias === activeAlias) || null
-    );
+  if (!vaultRes.success || !vaultRes.data.vaultData) {
+    return null;
   }
-
-  return null;
+  return (vaultRes.data.vaultData.accounts || []).find((acc) => acc.alias === activeAlias) || null;
 }
 
 function isHttpsUrl(value: string): boolean {

@@ -149,8 +149,23 @@ describe('deciding a site request', () => {
       );
     });
 
-    it('carries no account when none can act', async () => {
-      mocks.resolveSigningAccount.mockResolvedValue({ error: 'No active account', code: 'X' });
+    it('refuses at once, queueing nothing, when the unlocked vault has no account for the site', async () => {
+      mocks.resolveSigningAccount.mockResolvedValue({
+        error: 'No active account',
+        code: 'SIG_NO_ACTIVE_KEY',
+      });
+
+      const outcome = await requestApprovalDecision(ORIGIN, 1, { requestType: 'sign_event' });
+
+      expect(outcome).toEqual({ approved: false, duration: 'once', accountPubkey: null });
+      expect(mocks.enqueueRequest).not.toHaveBeenCalled();
+    });
+
+    it('carries no account while the vault is locked', async () => {
+      mocks.resolveSigningAccount.mockResolvedValue({
+        error: 'Vault is locked',
+        code: 'VLT_LOCKED',
+      });
 
       await requestApproval(ORIGIN, 1, { requestType: 'sign_event' });
 
@@ -553,7 +568,10 @@ describe('the account an approval is carried out as (diogel-io/workspace#227)', 
   });
 
   it('is the account a request named on unlock was given, not the one it was queued with', async () => {
-    mocks.resolveSigningAccount.mockResolvedValueOnce({ error: 'Vault is locked', code: 'x' });
+    mocks.resolveSigningAccount.mockResolvedValueOnce({
+      error: 'Vault is locked',
+      code: 'VLT_LOCKED',
+    });
     mocks.isVaultUnlocked.mockReturnValue(false);
     enqueueResolving({ approved: true, duration: 'once' }, null);
     mocks.getRequestRecord.mockResolvedValue({
@@ -598,7 +616,7 @@ describe('the account an approval is carried out as (diogel-io/workspace#227)', 
   });
 
   it('refuses an approval for a request that names no account, and binds nothing', async () => {
-    mocks.resolveSigningAccount.mockResolvedValue({ error: 'No active account', code: 'x' });
+    mocks.resolveSigningAccount.mockResolvedValue({ error: 'Vault is locked', code: 'VLT_LOCKED' });
     enqueueResolving({ approved: true, duration: '8h' }, null);
 
     const outcome = await requestApprovalDecision(ORIGIN, 1, { requestType: 'sign_event' });
@@ -612,7 +630,10 @@ describe('the account an approval is carried out as (diogel-io/workspace#227)', 
 
 describe('naming a request that reached the queue after unlock (diogel-io/workspace#227)', () => {
   it('names the queue straight after a request is queued without an account', async () => {
-    mocks.resolveSigningAccount.mockResolvedValueOnce({ error: 'Vault is locked', code: 'x' });
+    mocks.resolveSigningAccount.mockResolvedValueOnce({
+      error: 'Vault is locked',
+      code: 'VLT_LOCKED',
+    });
     enqueueResolving({ approved: false, duration: 'once' }, null);
 
     await requestApprovalDecision(ORIGIN, 1, { requestType: 'sign_event' });
@@ -621,7 +642,10 @@ describe('naming a request that reached the queue after unlock (diogel-io/worksp
   });
 
   it('still waits for the decision when naming fails', async () => {
-    mocks.resolveSigningAccount.mockResolvedValueOnce({ error: 'Vault is locked', code: 'x' });
+    mocks.resolveSigningAccount.mockResolvedValueOnce({
+      error: 'Vault is locked',
+      code: 'VLT_LOCKED',
+    });
     enqueueResolving({ approved: false, duration: 'once' }, null);
     mocks.assignAccountsToWaitingRequests.mockRejectedValue(new Error('storage gone'));
 
@@ -634,7 +658,10 @@ describe('naming a request that reached the queue after unlock (diogel-io/worksp
   // The page may go away while naming runs; its request is still interrupted, because the abort
   // listener is in place before naming starts.
   it('interrupts a request whose page goes away while it is being named', async () => {
-    mocks.resolveSigningAccount.mockResolvedValueOnce({ error: 'Vault is locked', code: 'x' });
+    mocks.resolveSigningAccount.mockResolvedValueOnce({
+      error: 'Vault is locked',
+      code: 'VLT_LOCKED',
+    });
     enqueueResolving({ approved: false, duration: 'once' }, null);
     const page = new AbortController();
     mocks.assignAccountsToWaitingRequests.mockImplementation(() => {

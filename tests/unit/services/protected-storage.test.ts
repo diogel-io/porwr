@@ -164,3 +164,64 @@ describe('the auto-lock timeout as read back (#140)', () => {
     expect(clampAutoLockMinutes(stored)).toBe(15);
   });
 });
+
+/**
+ * The Blossom server and the fallback relays moved later, with a marker of their own. Porwr signs
+ * tokens for the one and believes answers from the others, so neither is read from storage a
+ * content script can write.
+ */
+describe('moving the Blossom server and the fallback relays', () => {
+  beforeEach(() => {
+    local.clear();
+    vi.clearAllMocks();
+    protectedStore.clear();
+  });
+
+  it('moves both once, on an install that moved its other values long ago', async () => {
+    protectedStore.set('protected:legacy-move-done', true);
+    local.set('nostr:blossom-server', 'https://media.example.org');
+    local.set('nostr:fallback-relays', ['wss://relay.example.org', 42]);
+
+    await migrateProtectedStorage();
+
+    expect(protectedStore.get('protected:blossom-server')).toBe('https://media.example.org');
+    expect(protectedStore.get('protected:fallback-relays')).toEqual(['wss://relay.example.org']);
+    expect(protectedStore.get('protected:network-move-done')).toBe(true);
+    expect(local.size).toBe(0);
+  });
+
+  it('copies nothing written to the old keys after the move, and deletes it', async () => {
+    await migrateProtectedStorage();
+    local.set('nostr:blossom-server', 'https://planted.example');
+    local.set('nostr:fallback-relays', ['wss://planted.example']);
+
+    await migrateProtectedStorage();
+
+    expect(protectedStore.has('protected:blossom-server')).toBe(false);
+    expect(protectedStore.has('protected:fallback-relays')).toBe(false);
+    expect(local.size).toBe(0);
+  });
+
+  it('never replaces a value the protected store already holds', async () => {
+    protectedStore.set('protected:blossom-server', 'https://chosen.example');
+    local.set('nostr:blossom-server', 'https://other.example');
+
+    await migrateProtectedStorage();
+
+    expect(protectedStore.get('protected:blossom-server')).toBe('https://chosen.example');
+  });
+
+  it.each([
+    ['nostr:blossom-server', 42, 'protected:blossom-server'],
+    ['nostr:blossom-server', '', 'protected:blossom-server'],
+    ['nostr:fallback-relays', 'wss://relay.example.org', 'protected:fallback-relays'],
+    ['nostr:fallback-relays', [null, 7], 'protected:fallback-relays'],
+  ])('moves no %s that is %j', async (oldKey, value, newKey) => {
+    local.set(oldKey, value);
+
+    await migrateProtectedStorage();
+
+    expect(protectedStore.has(newKey)).toBe(false);
+    expect(local.has(oldKey)).toBe(false);
+  });
+});

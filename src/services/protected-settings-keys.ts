@@ -25,10 +25,28 @@ export const PROTECTED_LOAD_REMOTE_IMAGES = 'protected:load-remote-images' as co
  */
 export const PROTECTED_LEGACY_MOVE_DONE = 'protected:legacy-move-done' as const;
 
+/**
+ * The Blossom server used for an account that publishes no server list of its own: a string. Kept
+ * here because Porwr signs upload and list tokens for the server it names (T21).
+ */
+export const PROTECTED_BLOSSOM_SERVER = 'protected:blossom-server' as const;
+
+/**
+ * The relays Porwr reads public metadata from: `string[]`. Kept here because they decide whose
+ * answer Porwr believes about an account's relays, contacts and Blossom servers (T19).
+ */
+export const PROTECTED_FALLBACK_RELAYS = 'protected:fallback-relays' as const;
+
+/** Set once the two values above have been moved here from `chrome.storage.local`. */
+export const PROTECTED_NETWORK_MOVE_DONE = 'protected:network-move-done' as const;
+
 export type ProtectedKey =
   | typeof PROTECTED_PERMISSIONS
   | typeof PROTECTED_SITE_BINDINGS
   | typeof PROTECTED_AUTO_LOCK_MINUTES
   | typeof PROTECTED_LAST_ACTIVITY
   | typeof PROTECTED_LOAD_REMOTE_IMAGES
-  | typeof PROTECTED_LEGACY_MOVE_DONE;
+  | typeof PROTECTED_LEGACY_MOVE_DONE
+  | typeof PROTECTED_BLOSSOM_SERVER
+  | typeof PROTECTED_FALLBACK_RELAYS
+  | typeof PROTECTED_NETWORK_MOVE_DONE;

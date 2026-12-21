@@ -28,7 +28,8 @@ test('an upload status after several Profile visits is handled once', async ({ o
   await page.evaluate(
     (key) =>
       // A code, as the background stores it: the status never holds a server's own text (porwr#370).
-      chrome.storage.local.set({ [key]: { error: 'too_large' } }),
+      // In session storage, where the background keeps it and no content script can write.
+      chrome.storage.session.set({ [key]: { error: 'too_large' } }),
     // Named for the account since #400; the unscoped key is dropped unread.
     `blossom:upload_status:avatar:${TEST_ACCOUNT.pubkey}`,
   );

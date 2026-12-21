@@ -322,7 +322,7 @@ describe('ImageUploader.vue', () => {
             newValue: { uploading: false, error: 'too_large' },
           },
         },
-        'local',
+        'session',
       );
 
       expect(mockNotify).toHaveBeenCalledWith(
@@ -403,9 +403,14 @@ describe('ImageUploader.vue', () => {
       });
       await settle();
 
-      expect(storageMock.get).toHaveBeenCalledWith('blossom:upload_status:banner:test-pubkey');
-      expect(storageMock.get).not.toHaveBeenCalledWith('blossom:upload_status:banner');
+      expect(storageMock.get).toHaveBeenCalledWith(
+        'blossom:upload_status:banner:test-pubkey',
+        'session',
+      );
+      expect(storageMock.get).toHaveBeenCalledTimes(1);
       expect(storageMock.remove).toHaveBeenCalledWith('blossom:upload_status:banner');
+      // A status left in local storage by an earlier version is dropped unread too.
+      expect(storageMock.remove).toHaveBeenCalledWith('blossom:upload_status:banner:test-pubkey');
     });
 
     it('applies and clears a finished upload stored as the background writes it', async () => {
@@ -426,14 +431,52 @@ describe('ImageUploader.vue', () => {
             },
           },
         },
-        'local',
+        'session',
       );
 
       expect(wrapper.emitted('banner-uploaded')).toEqual([
         ['https://blossom.example.com/mine.png', 'test-pubkey'],
       ]);
-      expect(storageMock.remove).toHaveBeenCalledWith('blossom:upload_status:banner:test-pubkey');
+      expect(storageMock.remove).toHaveBeenCalledWith(
+        'blossom:upload_status:banner:test-pubkey',
+        'session',
+      );
     });
+
+    it('applies nothing from a status written to local storage', async () => {
+      const wrapper = mount(ImageUploader, {
+        props: { storedKey: mockStoredKey, uploadId: 'banner' },
+        global: { stubs },
+      });
+      await settle();
+      const listener = storageMock.onChanged.mock.calls.at(-1)?.[0] as Listener;
+
+      listener(
+        {
+          'blossom:upload_status:banner:test-pubkey': {
+            newValue: { uploading: false, error: null, url: 'https://other.example/x.png' },
+          },
+        },
+        'local',
+      );
+
+      expect(wrapper.emitted('banner-uploaded')).toBeUndefined();
+      expect(wrapper.emitted('uploaded')).toBeUndefined();
+    });
+
+    it.each(['http://blossom.example.com/x.png', 'javascript:alert(1)', 'not a url'])(
+      'applies no stored upload whose URL is %s',
+      async (url) => {
+        storageMock.get.mockResolvedValueOnce({ uploading: false, error: null, url });
+        const wrapper = mount(ImageUploader, {
+          props: { storedKey: mockStoredKey, uploadId: 'banner' },
+          global: { stubs },
+        });
+        await settle();
+
+        expect(wrapper.emitted('banner-uploaded')).toBeUndefined();
+      },
+    );
 
     it('ignores a finished upload stored for another account', async () => {
       const wrapper = mount(ImageUploader, {

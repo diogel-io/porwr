@@ -5,6 +5,7 @@ import { hexToBytes } from '@noble/hashes/utils.js';
 
 import { expect, test } from './fixtures/relays';
 import { createVault, seedAccount, TEST_ACCOUNT } from './fixtures/vault';
+import { setFallbackRelays } from './fixtures/network-settings';
 
 /**
  * Contact rows stay inside the Contacts card at the panel's 320px floor and at 360px (NFR-11,
@@ -59,10 +60,7 @@ async function openContacts(page: Page, relay: string, width: number): Promise<v
   await page.setViewportSize({ width, height: 560 });
   await createVault(page);
   // The local relay stands in for the fallback relays, which serve contact lists.
-  await page.evaluate(
-    (fallback) => chrome.storage.local.set({ 'nostr:fallback-relays': [fallback] }),
-    relay,
-  );
+  await setFallbackRelays(page, [relay]);
   await seedAccount(page);
   const contactsPage = page.url().replace(/#.*$/, '#/contacts');
   await page.goto('about:blank');

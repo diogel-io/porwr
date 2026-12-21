@@ -60,7 +60,8 @@ events for it, and someone has: since 2026-12-11 its public kind 0 has a banner.
 reads profiles and lists from the public fallback relays, so a spec that asserts what the account has
 published is asserting whatever a stranger last wrote.
 
-A spec that depends on the account's relay data points `nostr:fallback-relays` at a local relay
+A spec that depends on the account's relay data points the fallback relays at a local relay
+(`setFallbackRelays` in `fixtures/network-settings.ts`, which writes the protected store)
 after `createVault` and before seeding the account:
 
 - `fixtures/empty-relay.ts`: answers at once and holds nothing, for "nothing published" states.

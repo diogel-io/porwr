@@ -90,6 +90,22 @@ const LEGACY_UPLOAD_STATUS = props.uploadId
   ? `blossom:upload_status:${props.uploadId}`
   : 'blossom:upload_status';
 
+/**
+ * Statuses live in session storage, which only Porwr's own pages and its background can read or
+ * write. One found anywhere else was not written by an upload, and is never applied.
+ */
+const STATUS_AREA = 'session';
+
+/** A finished upload's URL, when it is one Porwr would show: `https:` only (T32). */
+function uploadedUrl(status: StorageUploadStatus): string | null {
+  if (!status.url) return null;
+  try {
+    return new URL(status.url).protocol === 'https:' ? status.url : null;
+  } catch {
+    return null;
+  }
+}
+
 function emitUploading(status: boolean) {
   emit('uploading', status);
   if (props.uploadId === 'avatar') emit('avatar-uploading', status);
@@ -194,13 +210,14 @@ const storageListener = (
 ) => {
   const pubkey = props.storedKey.id;
   const key = statusKey(pubkey);
-  if (areaName === 'local' && key in changes) {
+  if (areaName === STATUS_AREA && key in changes) {
     const statusChange = changes[key];
     if (statusChange) {
       const status = statusChange.newValue;
       if (isUploadStatus(status)) {
-        if (status.url) {
-          emitUploadedOnce(status.url, pubkey);
+        const url = uploadedUrl(status);
+        if (url) {
+          emitUploadedOnce(url, pubkey);
         } else if (status.error && !uploading.value) {
           // Only show storage-sourced errors when we're not actively uploading
           // (the direct call handles error notification for active uploads)
@@ -210,7 +227,7 @@ const storageListener = (
           });
         }
         // Clear status after processing
-        void storageService.remove(key);
+        void storageService.remove(key, STATUS_AREA);
       }
     }
   }
@@ -227,18 +244,21 @@ onBeforeUnmount(() => {
 /** Applies a finished upload stored for `pubkey`, if that account is still the one shown. */
 async function applyStoredStatus(pubkey: string) {
   const key = statusKey(pubkey);
-  const status = await storageService.get<StorageUploadStatus>(key);
-  if (unmounted || pubkey !== props.storedKey.id || !status) return;
+  // Statuses used to be kept in local storage. One left there is dropped unread.
+  void storageService.remove(key);
+  const status = await storageService.get<unknown>(key, STATUS_AREA);
+  if (unmounted || pubkey !== props.storedKey.id || !isUploadStatus(status)) return;
 
-  if (status.url) {
-    emitUploadedOnce(status.url, pubkey);
-    void storageService.remove(key);
+  const url = uploadedUrl(status);
+  if (url) {
+    emitUploadedOnce(url, pubkey);
+    void storageService.remove(key, STATUS_AREA);
   } else if (status.error) {
     $q.notify({
       type: 'negative',
       message: uploadStatusMessage(status.error),
     });
-    void storageService.remove(key);
+    void storageService.remove(key, STATUS_AREA);
   }
 }
 

@@ -338,6 +338,12 @@ public issue or pull request.
 - State that decides what a site may do (grants, site bindings, the auto-lock timeout and last
   activity) lives in the protected store (`src/services/protected-settings.ts`, the extension's own
   IndexedDB), never in `chrome.storage.local`, which Porwr's content scripts can read and write.
+  So do the fallback relays and the Blossom fallback server (`src/services/network-settings.ts`):
+  Porwr believes what those relays answer and signs tokens for that server. A value that Porwr
+  acts on is never read from `chrome.storage.local`; a key there may only signal a re-read.
+- Every operation on the approval queue runs through its one chain (`serialise` in
+  `src-bex/services/request-queue.ts`), reads included. No account is chosen for the user: with
+  none active, a request is refused.
 - Queue persistence in `chrome.storage.session` is metadata only. Event content, plaintext,
   ciphertext, and invoices stay in service-worker memory (D6).
 - Never write keys, plaintext, or event content to logs, storage, error messages, or anything

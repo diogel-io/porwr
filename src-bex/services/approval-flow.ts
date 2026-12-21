@@ -27,6 +27,7 @@ import {
 } from './request-queue';
 import { originHostname } from './origin';
 import { isVaultUnlocked } from '../vault';
+import { ErrorCode } from '@/types/error-codes.d';
 import { bindSiteToAccount, getActiveAccount, resolveSigningAccount } from './signing-account';
 import type { ApprovalDuration, UnsignedEvent } from '../types/background';
 
@@ -106,6 +107,11 @@ export async function requestApprovalDecision(
   // the permission check so a grant given to one identity cannot answer for another (#116).
   const resolved = await resolveSigningAccount(origin);
   const actingAccount = 'account' in resolved ? resolved.account : null;
+
+  // An unlocked vault with no account for this site has nobody to approve as: the user has not
+  // chosen an account yet, as after a restore (#503), or the site's account is gone. Refused at
+  // once, and no account is chosen for the user. A locked vault is different: the request waits.
+  if ('error' in resolved && resolved.code !== ErrorCode.VLT_LOCKED) return REFUSED;
 
   // A decrypt of data the acting account encrypted to itself is never answered by a grant and never
   // remembered: a grant to read messages from others must not also read wallet backups or private

@@ -2,7 +2,7 @@ import { finalizeEvent, getPublicKey, SimplePool } from 'nostr-tools';
 import type { Event, EventTemplate, Filter } from 'nostr-tools';
 import type { SubCloser } from 'nostr-tools/abstract-pool';
 
-import { FALLBACK_RELAYS, storageService } from '@/services/storage-service';
+import { readStoredFallbackRelays } from '@/services/network-settings';
 import { hasRefusedPlaintextRelay, normalizeRelayUrl } from '@/services/relay-url';
 import { RELAY_SEEDS } from '@/data/relay-seeds';
 import { DM_RELAY_LIST_KIND } from '@/types/messaging';
@@ -62,7 +62,7 @@ function normalizeAll(urls: readonly string[]): string[] {
  * Pinia store.
  */
 export async function getFallbackRelays(): Promise<string[]> {
-  const stored = await storageService.get<unknown>(FALLBACK_RELAYS);
+  const stored = await readStoredFallbackRelays();
   const urls = Array.isArray(stored)
     ? stored.filter((url): url is string => typeof url === 'string')
     : [];

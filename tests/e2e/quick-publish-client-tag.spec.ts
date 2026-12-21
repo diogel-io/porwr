@@ -4,6 +4,7 @@ import { hexToBytes } from '@noble/hashes/utils.js';
 
 import { expect, test } from './fixtures/relays';
 import { createVault, seedAccount, TEST_ACCOUNT } from './fixtures/vault';
+import { setFallbackRelays } from './fixtures/network-settings';
 
 /**
  * Quick Publish tags its notes with a NIP-89 client tag unless the user turns it off (#226).
@@ -48,10 +49,7 @@ test('Quick Publish adds the client tag by default, and not once it is turned of
   // Point the app at the local relay before adding the account: adding one starts reads from the
   // fallback relays, and reads from the real seed relays would make Chrome hold back this
   // extension's later WebSocket connections, the local relay's included, for seconds.
-  await page.evaluate(
-    (relay) => chrome.storage.local.set({ 'nostr:fallback-relays': [relay] }),
-    relays.plain,
-  );
+  await setFallbackRelays(page, [relays.plain]);
   await seedAccount(page);
   await publishRelayList(relays.plain);
 

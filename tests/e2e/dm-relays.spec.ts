@@ -6,6 +6,7 @@ import type { Event } from 'nostr-tools';
 
 import { expect, test } from './fixtures/relays';
 import { createVault, seedAccount, TEST_ACCOUNT } from './fixtures/vault';
+import { setFallbackRelays } from './fixtures/network-settings';
 
 /**
  * Loading and saving Direct Message Relays with one relay that never answers (#265).
@@ -45,10 +46,7 @@ test('Direct Message Relays load and save when one relay never answers', async (
     // Point the app at the local relays before adding the account: adding one starts reads from the
     // fallback relays, and reads from the real seed relays would make Chrome hold back this
     // extension's later WebSocket connections, the local relay's included, for seconds.
-    await page.evaluate(
-      (list) => chrome.storage.local.set({ 'nostr:fallback-relays': list }),
-      [relays.plain, silent.url],
-    );
+    await setFallbackRelays(page, [relays.plain, silent.url]);
     await seedAccount(page);
     // Load the Relays page once, fresh, so the card's first load is the one asserted on. A hash change
     // followed by a reload mounted it twice: the old page also opened its seed relays at that moment,
@@ -98,10 +96,7 @@ test('Direct Message Relays load when the Relays page is opened again straight a
     // make Chrome hold back the extension's next WebSocket connections, so the first load is still
     // connecting to the local relay when the second starts. That is when a shared attempt bit.
     await seedAccount(page);
-    await page.evaluate(
-      (list) => chrome.storage.local.set({ 'nostr:fallback-relays': list }),
-      [relays.plain, silent.url],
-    );
+    await setFallbackRelays(page, [relays.plain, silent.url]);
     // Two loads, the second starting while the first is still connecting. It used to share the first
     // load's connection attempts, and gave up on the local relay when the first load's timer did.
     await page.goto(page.url().replace(/#.*$/, '#/relays'));
@@ -129,10 +124,7 @@ test.describe('Direct Message Relays are checked before they are published (#277
   async function openRelaysPage(page: Page, fallback: string) {
     await createVault(page);
     // As above: the local relay first, then the account, then one fresh load of the Relays page.
-    await page.evaluate(
-      (list) => chrome.storage.local.set({ 'nostr:fallback-relays': list }),
-      [fallback],
-    );
+    await setFallbackRelays(page, [fallback]);
     await seedAccount(page);
     const relaysPage = page.url().replace(/#.*$/, '#/relays');
     await page.goto('about:blank');

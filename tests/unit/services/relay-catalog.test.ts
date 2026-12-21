@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { loadSeedRelays, relayCatalogService } from '@/services/relay-catalog';
-import { FALLBACK_RELAYS } from '@/services/storage-service';
+import { PROTECTED_FALLBACK_RELAYS } from '@/services/protected-settings-keys';
+import { protectedStore } from '../mocks/protected-settings';
 import type { RelayCatalogEntry } from '@/types/relay';
 
 // Mock the database
@@ -30,15 +31,6 @@ vi.mock('@/services/database', () => {
     },
   };
 });
-
-// Mock Storage Service
-const mockStorage = new Map<string, unknown>();
-vi.mock('@/services/storage-service', () => ({
-  FALLBACK_RELAYS: 'nostr:fallback-relays',
-  storageService: {
-    get: vi.fn((key: string) => Promise.resolve(mockStorage.get(key))),
-  },
-}));
 
 // Mock RELAY_SEEDS to have a controlled set for testing, including an invalid one
 vi.mock('@/data/relay-seeds', () => ({
@@ -74,16 +66,16 @@ describe('Relay Catalog Service - loadSeedRelays', () => {
   });
 
   it('should use customized fallback relays from storage if available', async () => {
-    mockStorage.set(FALLBACK_RELAYS, ['wss://custom.relay.io']);
+    protectedStore.set(PROTECTED_FALLBACK_RELAYS, ['wss://custom.relay.io']);
 
     const result = await loadSeedRelays();
 
     expect(result.added).toBe(1);
     expect(mockRelayCatalog.has('wss://custom.relay.io')).toBe(true);
-    // Should NOT have the defaults from RELAY_SEEDS if custom storage exists
-    expect(mockStorage.get(FALLBACK_RELAYS)).toContain('wss://custom.relay.io');
+    // The defaults from RELAY_SEEDS are not added when the user has chosen their own.
+    expect(mockRelayCatalog.has('wss://relay.damus.io')).toBe(false);
 
-    mockStorage.clear();
+    protectedStore.delete(PROTECTED_FALLBACK_RELAYS);
   });
 
   it('should preserve richer existing metadata and update isSeed status', async () => {

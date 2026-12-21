@@ -7,6 +7,7 @@ import { hexToBytes } from '@noble/hashes/utils.js';
 
 import { expect, test } from './fixtures/relays';
 import { createVault, TEST_ACCOUNT, seedAccounts as seedVaultAccounts } from './fixtures/vault';
+import { setFallbackRelays } from './fixtures/network-settings';
 
 /**
  * NIP-17 messaging end to end: two accounts in one extension, talking through local relays (#227).
@@ -48,10 +49,7 @@ async function seedAccounts(page: Page, fallbackRelay: string): Promise<void> {
   // Point the background at the local relay before adding accounts: adding one starts reads from
   // the fallback relays, and reads from the real seed relays would make Chrome hold back this
   // extension's later WebSocket connections, the local relay's included, for seconds.
-  await page.evaluate(
-    (relay) => chrome.storage.local.set({ 'nostr:fallback-relays': [relay] }),
-    fallbackRelay,
-  );
+  await setFallbackRelays(page, [fallbackRelay]);
   await seedVaultAccounts(page, [ALICE, BOB]);
 }
 

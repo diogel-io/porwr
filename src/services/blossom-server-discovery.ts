@@ -9,7 +9,7 @@
 import { SimplePool, type Event } from 'nostr-tools';
 
 import { normalizeAndDeduplicateRelays } from './relay-discovery';
-import { FALLBACK_RELAYS, storageService } from './storage-service';
+import { readStoredFallbackRelays } from './network-settings';
 import { RELAY_SEEDS } from '@/data/relay-seeds';
 
 export const BLOSSOM_SERVER_LIST_KIND = 10063;
@@ -30,7 +30,7 @@ export interface BlossomDiscoveryResult {
  * relays the user did not choose (T19).
  */
 export async function blossomDiscoveryRelays(): Promise<string[]> {
-  const stored = await storageService.get<unknown>(FALLBACK_RELAYS);
+  const stored = await readStoredFallbackRelays();
   if (Array.isArray(stored) && stored.length > 0) {
     return normalizeAndDeduplicateRelays(
       stored.filter((relay): relay is string => typeof relay === 'string'),

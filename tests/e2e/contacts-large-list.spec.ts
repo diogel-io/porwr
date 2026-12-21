@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures/relays';
 import { createVault, seedAccount, TEST_ACCOUNT } from './fixtures/vault';
+import { setFallbackRelays } from './fixtures/network-settings';
 
 /**
  * The Contacts page stays usable with the largest list Porwr keeps (#428).
@@ -62,10 +63,7 @@ test('the Contacts page shows, edits and scrolls a 10,000-contact list quickly',
   const page = await openPage('/login');
   await page.setViewportSize({ width: 360, height: 560 });
   await createVault(page);
-  await page.evaluate(
-    (relay) => chrome.storage.local.set({ 'nostr:fallback-relays': [relay] }),
-    relays.plain,
-  );
+  await setFallbackRelays(page, [relays.plain]);
   await seedAccount(page);
   await seedContacts(page);
   const contactsPage = page.url().replace(/#.*$/, '#/contacts');
@@ -126,7 +124,7 @@ const focused = (page: Page) =>
 async function openLargeList(page: Page, relay: string): Promise<void> {
   await page.setViewportSize({ width: 360, height: 560 });
   await createVault(page);
-  await page.evaluate((url) => chrome.storage.local.set({ 'nostr:fallback-relays': [url] }), relay);
+  await setFallbackRelays(page, [relay]);
   await seedAccount(page);
   await seedContacts(page);
   const contactsPage = page.url().replace(/#.*$/, '#/contacts');

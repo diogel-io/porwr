@@ -5,6 +5,7 @@ import { hexToBytes } from '@noble/hashes/utils.js';
 import { expect, test, until } from '../fixtures/firefox';
 import { nakAvailable, startRelay } from '../fixtures/relays';
 import { TEST_ACCOUNT } from '../fixtures/vault';
+import { PUT_PROTECTED_SOURCE } from '../fixtures/network-settings';
 
 /**
  * Quick Publish signs and publishes in Firefox (#411).
@@ -107,8 +108,9 @@ test('Quick Publish signs and publishes notes in Firefox', async ({ driver, crea
     // Point the app at the local relay before adding the account, then add it the way the Import
     // page does. Sent from the extension page, which is where `accounts.add` is accepted.
     const seeded = await driver.executeAsyncScript<string>(
-      'const [relayUrl, alias, privkey, done] = arguments;' +
-        'browser.storage.local.set({ "nostr:fallback-relays": [relayUrl] })' +
+      PUT_PROTECTED_SOURCE +
+        'const [relayUrl, alias, privkey, done] = arguments;' +
+        'putProtected({ "protected:fallback-relays": [relayUrl] })' +
         '  .then(() => browser.runtime.sendMessage({ type: "accounts.add", payload: { alias, privkey } }))' +
         '  .then((answer) => browser.storage.local.set({ "nostr:active": alias }).then(() => answer))' +
         '  .then((answer) => done(answer && answer.id), (e) => done("seed failed: " + String(e)));',

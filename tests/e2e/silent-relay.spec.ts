@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/extension';
 import { startSilentRelay, type SilentRelay } from './fixtures/silent-relay';
 import { createVault, seedAccount } from './fixtures/vault';
+import { setFallbackRelays } from './fixtures/network-settings';
 
 /**
  * A fallback relay that accepts the connection and never answers counts as unreachable, not as an
@@ -25,10 +26,7 @@ test.afterEach(async () => {
 
 async function openWithSilentRelay(page: Page, route: string): Promise<void> {
   await createVault(page);
-  await page.evaluate(
-    (url) => chrome.storage.local.set({ 'nostr:fallback-relays': [url] }),
-    relay.url,
-  );
+  await setFallbackRelays(page, [relay.url]);
   await seedAccount(page);
   // Opened fresh, so the page's first lookup is the one asserted on.
   const target = page.url().replace(/#.*$/, `#${route}`);

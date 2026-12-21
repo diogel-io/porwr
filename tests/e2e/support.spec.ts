@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures/relays';
 import { createVault, TEST_ACCOUNT, seedAccounts } from './fixtures/vault';
+import { setFallbackRelays } from './fixtures/network-settings';
 
 /**
  * The Support page: a NIP-17 conversation with the Diogel support account, opened from the menu
@@ -16,10 +17,7 @@ async function seed(page: Page, fallbackRelay: string): Promise<void> {
   // Point the background at the local relay before adding accounts: adding one starts reads from
   // the fallback relays, and reads from the real seed relays would make Chrome hold back this
   // extension's later WebSocket connections, the local relay's included, for seconds.
-  await page.evaluate(
-    (relay) => chrome.storage.local.set({ 'nostr:fallback-relays': [relay] }),
-    fallbackRelay,
-  );
+  await setFallbackRelays(page, [fallbackRelay]);
   await seedAccounts(page, [TEST_ACCOUNT]);
 }
 

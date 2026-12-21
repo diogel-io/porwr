@@ -9,7 +9,11 @@
  */
 import { createBridge } from '#q-app/bex/background';
 import { describeError, LogLevel, logService } from '@/services/log-service';
-import { FALLBACK_RELAYS, NOSTR_ACTIVE, storageService } from '@/services/storage-service';
+import {
+  NETWORK_SETTINGS_CHANGED_KEY,
+  NOSTR_ACTIVE,
+  storageService,
+} from '@/services/storage-service';
 import {
   checkAutoLock,
   isAutoLockOverdue,
@@ -61,11 +65,7 @@ import type {
   BridgeError,
   StoredKey,
 } from '@/types/bridge';
-import {
-  handleVaultIsUnlocked,
-  handleVaultGetData,
-  restoreVaultState,
-} from './handlers/vault-handler';
+import { handleVaultIsUnlocked, restoreVaultState } from './handlers/vault-handler';
 import { onVaultUnlocked } from './vault';
 import { refreshActiveAccountContacts } from './handlers/contacts';
 import {} from './handlers/permission-handler';
@@ -122,45 +122,6 @@ function unwrapHandlerResult<T>(
 
 async function getActiveAlias(): Promise<string | null> {
   return (await storageService.get<string>(NOSTR_ACTIVE)) ?? null;
-}
-
-/**
- * The active account, choosing the first one as active when none is set yet.
- *
- * The page action handlers call it before asking for approval for that side effect alone:
- * `resolveSigningAccount` has no fallback of its own, so a vault whose active account was never set
- * would otherwise refuse every request.
- */
-async function getActiveStoredKey(): Promise<StoredKey | null> {
-  const isUnlockedResult = await handleVaultIsUnlocked({}, '');
-  if (!isUnlockedResult.success || !isUnlockedResult.data) {
-    return null;
-  }
-  const activeAlias = await getActiveAlias();
-
-  if (!activeAlias) {
-    const vaultDataRes = await handleVaultGetData({}, '');
-    if (vaultDataRes.success && vaultDataRes.data.vaultData) {
-      const vaultData = vaultDataRes.data.vaultData;
-      const accounts = vaultData.accounts || [];
-      if (accounts.length > 0) {
-        const fallbackAccount = accounts[0];
-        if (fallbackAccount) {
-          await storageService.set(NOSTR_ACTIVE, fallbackAccount.alias);
-          return fallbackAccount;
-        }
-      }
-    }
-    return null;
-  }
-
-  const vaultRes = await handleVaultGetData({}, '');
-  if (!vaultRes.success || !vaultRes.data.vaultData) {
-    return null;
-  }
-
-  const vaultData = vaultRes.data.vaultData;
-  return (vaultData.accounts || []).find((acc) => acc.alias === activeAlias) || null;
 }
 
 type BexBridge = ReturnType<typeof createBridge>;
@@ -293,7 +254,7 @@ storageService.onChanged((changes, areaName) => {
   if (areaName !== 'local') return;
   // Choosing an account, or new relays to read from, is a deliberate act: ask relays now, however
   // recently the cache was filled. Refreshes already running for that account are shared.
-  if (FALLBACK_RELAYS in changes || NOSTR_ACTIVE in changes) {
+  if (NETWORK_SETTINGS_CHANGED_KEY in changes || NOSTR_ACTIVE in changes) {
     void refreshActiveAccountContacts({ force: true });
   }
 });
@@ -399,7 +360,6 @@ const pageActionHandlers: PageActionHandlers = {
     const available = await resolveSigningAccount(origin);
     if ('error' in available) throw toBridgeError(available.error);
 
-    await getActiveStoredKey();
     const outcome = await requestApprovalDecision(origin, -1, {
       requestType: 'get_public_key',
       signal: page.signal,
@@ -423,7 +383,6 @@ const pageActionHandlers: PageActionHandlers = {
         `Event kind must be a whole number from 0 to ${MAX_EVENT_KIND}`,
       );
     }
-    await getActiveStoredKey();
     const contentDescription = trimApprovalContentDescription(event.content);
     const approvalDetails: ApprovalRequestDetails = contentDescription
       ? { requestType: 'sign_event', contentDescription, event }
@@ -458,7 +417,6 @@ const pageActionHandlers: PageActionHandlers = {
   },
 
   'nostr.getRelays': async (_payload, origin, page) => {
-    await getActiveStoredKey();
     const outcome = await requestApprovalDecision(origin, -1, {
       requestType: 'get_relays',
       signal: page.signal,
@@ -475,7 +433,6 @@ const pageActionHandlers: PageActionHandlers = {
 
   'nostr.nip04.encrypt': async (payload, origin, page) => {
     requireCounterpartyPubkey(payload?.pubkey);
-    await getActiveStoredKey();
     const outcome = await requestApprovalDecision(origin, -1, {
       signal: page.signal,
       requestType: 'nip04_encrypt',
@@ -499,7 +456,6 @@ const pageActionHandlers: PageActionHandlers = {
 
   'nostr.nip04.decrypt': async (payload, origin, page) => {
     requireCounterpartyPubkey(payload?.pubkey);
-    await getActiveStoredKey();
     const outcome = await requestApprovalDecision(origin, -1, {
       signal: page.signal,
       requestType: 'nip04_decrypt',
@@ -523,7 +479,6 @@ const pageActionHandlers: PageActionHandlers = {
 
   'nostr.nip44.encrypt': async (payload, origin, page) => {
     requireCounterpartyPubkey(payload?.pubkey);
-    await getActiveStoredKey();
     const outcome = await requestApprovalDecision(origin, -1, {
       signal: page.signal,
       requestType: 'nip44_encrypt',
@@ -547,7 +502,6 @@ const pageActionHandlers: PageActionHandlers = {
 
   'nostr.nip44.decrypt': async (payload, origin, page) => {
     requireCounterpartyPubkey(payload?.pubkey);
-    await getActiveStoredKey();
     const outcome = await requestApprovalDecision(origin, -1, {
       signal: page.signal,
       requestType: 'nip44_decrypt',

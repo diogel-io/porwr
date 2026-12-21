@@ -49,6 +49,13 @@ export const PROFILE_UPDATED_KEY = 'profile:updated' as const;
  */
 export const REMOTE_IMAGES_CHANGED_KEY = 'settings:remote-images-changed' as const;
 
+/**
+ * Written whenever the fallback relays or the Blossom server change, so every open surface and the
+ * background read them again. As above, it carries a time and never the settings, which live in
+ * the protected store (`network-settings.ts`): writing it can only cause a re-read.
+ */
+export const NETWORK_SETTINGS_CHANGED_KEY = 'settings:network-changed' as const;
+
 export type StorageArea = 'local' | 'session' | 'sync';
 
 export interface StorageService {

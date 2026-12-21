@@ -5,6 +5,7 @@ import { hexToBytes } from '@noble/hashes/utils.js';
 
 import { expect, test } from './fixtures/relays';
 import { createVault, TEST_ACCOUNT, seedAccounts } from './fixtures/vault';
+import { setFallbackRelays } from './fixtures/network-settings';
 
 /**
  * "Load remote images" (threat model T32, diogel-io/workspace#148).
@@ -76,10 +77,7 @@ async function seed(page: Page, relay: string): Promise<void> {
   });
 
   // The local relay stands in for the fallback relays, which serve profiles and contact lists.
-  await page.evaluate(
-    (fallback) => chrome.storage.local.set({ 'nostr:fallback-relays': [fallback] }),
-    relay,
-  );
+  await setFallbackRelays(page, [relay]);
   await seedAccounts(page, [ALICE, BOB]);
   await page.evaluate(
     (active) => chrome.storage.local.set({ 'nostr:active': active }),

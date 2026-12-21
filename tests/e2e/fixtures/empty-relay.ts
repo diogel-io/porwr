@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { WebSocketServer } from 'ws';
+import { setFallbackRelays } from './network-settings';
 
 /**
  * A relay that answers at once and holds nothing: EOSE to every subscription, OK to every event,
@@ -107,8 +108,5 @@ export function startEmptyRelay(stored: readonly StoredEvent[] = []): Promise<Em
  * account, as `silent-relay.spec.ts` does, so the account's first lookups already go here.
  */
 export async function useOnlyRelay(page: Page, relay: EmptyRelay): Promise<void> {
-  await page.evaluate(
-    (url) => chrome.storage.local.set({ 'nostr:fallback-relays': [url] }),
-    relay.url,
-  );
+  await setFallbackRelays(page, [relay.url]);
 }
