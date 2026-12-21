@@ -14,7 +14,14 @@
  *
  * A request still waiting when the vault locks is refused when its turn comes, so nothing is sent
  * to a signer after a lock.
+ *
+ * This bounds what a site can cause, which is every call made through `account-signer.ts`.
+ * Connecting an account (`handlers/accounts.ts`) is the user's own act on Porwr's pages and does
+ * not pass through here. The counts live in the worker's memory, as the requests themselves do: a
+ * worker restart ends both.
  */
+
+import { LogLevel, logService } from '@/services/log-service';
 
 import { nip46Client } from './nip46-client';
 
@@ -88,6 +95,10 @@ export function withRemoteSignerSlot<T>(
     gate.waiting.length >= REMOTE_SIGNER_MAX_WAITING ||
     fromOrigin >= REMOTE_SIGNER_MAX_WAITING_PER_ORIGIN
   ) {
+    logService.log(LogLevel.WARN, '[Nip46] Refused a request because too many are waiting', {
+      origin,
+      scope: gate.waiting.length >= REMOTE_SIGNER_MAX_WAITING ? 'account' : 'origin',
+    });
     return Promise.reject(new Nip46BusyError());
   }
 

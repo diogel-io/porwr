@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const client = vi.hoisted(() => ({ lockGeneration: 0 }));
 vi.mock('@/../src-bex/services/nip46-client', () => ({ nip46Client: client }));
+vi.mock('@/services/log-service', () => ({
+  LogLevel: { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 },
+  logService: { log: vi.fn() },
+}));
 
 import {
   LOCKED_WHILE_WAITING,
@@ -12,6 +16,7 @@ import {
   remoteSignerLoad,
   withRemoteSignerSlot,
 } from '@/../src-bex/services/nip46-request-gate';
+import { logService } from '@/services/log-service';
 
 const ALICE = 'a'.repeat(64);
 const BOB = 'b'.repeat(64);
@@ -93,6 +98,12 @@ describe('what is sent to a remote signer at once', () => {
       Nip46BusyError,
     );
     expect(refused.operation).not.toHaveBeenCalled();
+    // A refusal is logged, with the site and which bound it met, as a full approval queue is.
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    expect(logService.log).toHaveBeenCalledExactlyOnceWith(2, expect.any(String), {
+      origin: SITE,
+      scope: 'origin',
+    });
 
     const other = held();
     void withRemoteSignerSlot(ALICE, 'https://other.example', other.operation);

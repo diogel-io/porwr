@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
+import { LogLevel, logService } from '@/services/log-service';
 import { useI18n } from 'vue-i18n';
 
 import {
@@ -62,7 +63,12 @@ const formatted = computed(() => {
 watch(
   [formatted, mode],
   ([value, current]) => {
-    if (value === null && current === 'formatted') mode.value = 'full';
+    if (value !== null || current !== 'formatted') return;
+    mode.value = 'full';
+    // The kind only: an event's content never goes to the log (D6).
+    logService.log(LogLevel.WARN, '[Approval] Formatted view failed; showing the full event', {
+      kind: typeof event.value?.kind === 'number' ? event.value.kind : 'unknown',
+    });
   },
   { immediate: true },
 );

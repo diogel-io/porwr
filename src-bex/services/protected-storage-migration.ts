@@ -65,7 +65,9 @@ export async function migrateProtectedStorage(): Promise<number> {
   }
   // Written before the old keys go: if this fails, the next start moves again rather than losing
   // what was there, and if the delete fails, the next start deletes without copying.
-  await setProtected(PROTECTED_LEGACY_MOVE_DONE, true);
+  if (!(await hasProtected(PROTECTED_LEGACY_MOVE_DONE))) {
+    await setProtected(PROTECTED_LEGACY_MOVE_DONE, true);
+  }
 
   await storageService.remove(MOVED_KEYS.map(([oldKey]) => oldKey));
 

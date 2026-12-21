@@ -80,6 +80,16 @@ describe('moving protected state out of content-script storage', () => {
     expect(local.has('vault:auto-lock-minutes')).toBe(false);
   });
 
+  it('writes the marker once, not on every start', async () => {
+    await migrateProtectedStorage();
+    const set = vi.spyOn(protectedStore, 'set');
+
+    await migrateProtectedStorage();
+
+    expect(set).not.toHaveBeenCalled();
+    set.mockRestore();
+  });
+
   it('moves once: an old key written after the move is deleted, never copied', async () => {
     await expect(migrateProtectedStorage()).resolves.toBe(0);
     expect(protectedStore.get('protected:legacy-move-done')).toBe(true);

@@ -10,7 +10,13 @@ vi.mock('vue-i18n', () => ({
   }),
 }));
 
+vi.mock('@/services/log-service', () => ({
+  LogLevel: { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 },
+  logService: { log: vi.fn() },
+}));
+
 import RequestPreview from '@/components/sidebar/RequestPreview.vue';
+import { logService } from '@/services/log-service';
 
 const noteId = 'c'.repeat(64);
 const author = 'a'.repeat(64);
@@ -113,5 +119,9 @@ describe('an event the formatted view cannot show', () => {
     expect(wrapper.find('pre').text()).toBe(JSON.stringify(event, null, 2));
     expect(wrapper.find('.mode-formatted').exists()).toBe(false);
     expect(wrapper.find('.mode-full').exists()).toBe(true);
+    // The fallback is logged with the kind and nothing of the event's content.
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    expect(logService.log).toHaveBeenLastCalledWith(2, expect.any(String), { kind: event.kind });
+    expect(JSON.stringify(vi.mocked(logService.log).mock.calls)).not.toContain('hidden text');
   });
 });

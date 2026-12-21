@@ -20,6 +20,7 @@ vi.mock('@/../src-bex/services/panel-presence', () => ({ notifyPanelsOfQueueChan
 import { checkRemoteSignedEvent, signerFor } from '@/../src-bex/services/account-signer';
 import { listAuthChallenges } from '@/../src-bex/services/nip46-auth-challenges';
 import { Nip46BadResponseError } from '@/../src-bex/services/nip46-client';
+import { REMOTE_SIGNER_CONCURRENCY } from '@/../src-bex/services/nip46-request-gate';
 import { RemoteAccountUnsupportedError } from '@/../src-bex/services/account-key';
 import type { StoredKey } from '@/types';
 
@@ -103,6 +104,26 @@ describe('a remote-signer account', () => {
     ).rejects.toThrow('incomplete');
 
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('sends a site no more requests to the signer at once than the gate allows', async () => {
+    const answers: Array<(value: string) => void> = [];
+    request.mockImplementation(() => new Promise<string>((resolve) => answers.push(resolve)));
+    const signer = signerFor(remote, { origin: 'https://site.example' });
+
+    const calls = Array.from({ length: REMOTE_SIGNER_CONCURRENCY + 2 }, () =>
+      signer.nip44Encrypt(peerPubkey, 'x'),
+    );
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(REMOTE_SIGNER_CONCURRENCY));
+
+    // One answer frees one place, and exactly one waiting request takes it.
+    answers[0]?.('first');
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(REMOTE_SIGNER_CONCURRENCY + 1));
+
+    // The rest answer at once, so the last waiting request gets its turn and nothing is left over.
+    request.mockResolvedValue('later');
+    answers.forEach((answer) => answer('later'));
+    await expect(Promise.all(calls)).resolves.toHaveLength(REMOTE_SIGNER_CONCURRENCY + 2);
   });
 
   it('maps every encryption method to its NIP-46 call', async () => {
