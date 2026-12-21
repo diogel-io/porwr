@@ -33,7 +33,7 @@ vi.mock('@/stores/vault-store', () => ({
 const accounts = vi.hoisted(() => ({
   activeKey: undefined as string | undefined,
   storedKeys: new Set<{ alias: string }>(),
-  hydration: 'ready' as 'empty' | 'loading' | 'ready',
+  hydration: 'ready' as 'empty' | 'loading' | 'ready' | 'failed',
 }));
 
 vi.mock('@/stores/account-store', () => ({
@@ -60,6 +60,9 @@ vi.mock('@/stores/account-store', () => ({
         accounts.storedKeys.size > 0 &&
         !Array.from(accounts.storedKeys).some((key) => key.alias === accounts.activeKey)
       );
+    },
+    get readFailed() {
+      return accounts.hydration === 'failed';
     },
     getKeys: vi.fn(),
   }),
@@ -95,6 +98,10 @@ const mountPage = async () => {
         SidebarUnlock: { template: '<div class="sidebar-unlock" />' },
         SidebarVaultStatusError: { template: '<div class="sidebar-vault-status-error" />' },
         SidebarChooseAccount: { template: '<div class="sidebar-choose-account" />' },
+        AccountsReadError: {
+          template: '<div class="accounts-read-error" :data-surface="surface" />',
+          props: ['surface'],
+        },
       },
     },
   });
@@ -280,6 +287,36 @@ describe('SidebarHome body precedence', () => {
       const wrapper = await mountPage();
 
       expect(wrapper.text()).toContain('account.loading');
+    });
+  });
+
+  /**
+   * Unlocked, but the accounts could not be read (#504).
+   *
+   * Neither "no account" nor "loading" is true: the panel says the read failed and offers to try
+   * again. The retry itself is covered in `tests/unit/components/AccountsReadError.test.ts`.
+   */
+  describe('unlocked, with the accounts read failing', () => {
+    beforeEach(() => {
+      accounts.activeKey = 'Main Account';
+      accounts.storedKeys = new Set();
+      accounts.hydration = 'failed';
+    });
+
+    it('shows the read error for the panel', async () => {
+      const wrapper = await mountPage();
+
+      const error = wrapper.find('.accounts-read-error');
+      expect(error.exists()).toBe(true);
+      expect(error.attributes('data-surface')).toBe('panel');
+    });
+
+    it('neither claims there is no account nor spins', async () => {
+      const wrapper = await mountPage();
+
+      expect(wrapper.text()).not.toContain('account.noActiveAccount');
+      expect(wrapper.text()).not.toContain('account.loading');
+      expect(wrapper.find('.sidebar-choose-account').exists()).toBe(false);
     });
   });
 });

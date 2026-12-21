@@ -5,7 +5,7 @@ import type {
   EncryptedKeyExport,
   ImportEncryptedRequest,
 } from '@/types/accounts';
-import { getVaultView, isVaultUnlocked, sendBexMessage } from './vault-service';
+import { getVaultView, isVaultUnlocked, readVaultUnlocked, sendBexMessage } from './vault-service';
 import { NOSTR_ACTIVE, storageService } from './storage-service';
 
 /**
@@ -27,16 +27,20 @@ const fail = (response: unknown, fallback: string): never => {
   throw new Error(error);
 };
 
+/**
+ * The vault's accounts by alias, or `{}` for a locked vault.
+ *
+ * A read that fails throws rather than answering `{}` (#504). An empty answer means "this vault holds
+ * no accounts", and a page that took a failed read for one told the user they had no keys while the
+ * vault held them. The lock check is the strict one for the same reason: `isVaultUnlocked` answers
+ * `false` when it could not ask, which would read as a locked vault.
+ */
 export async function get(): Promise<Record<string, AccountSummary>> {
-  if (!(await isVaultUnlocked())) {
+  if (!(await readVaultUnlocked())) {
     return {};
   }
-  try {
-    const view = await getVaultView();
-    return Object.fromEntries(view.accounts.map((account) => [account.alias, account]));
-  } catch {
-    return {};
-  }
+  const view = await getVaultView();
+  return Object.fromEntries(view.accounts.map((account) => [account.alias, account]));
 }
 
 export async function getActive(): Promise<string | undefined> {

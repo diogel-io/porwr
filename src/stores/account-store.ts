@@ -15,6 +15,7 @@ import {
   save,
   setActive,
 } from '../services/dexie-storage';
+import { LogLevel, logService } from '../services/log-service';
 import { NOSTR_ACTIVE, storageService } from '../services/storage-service';
 import useVaultStore from './vault-store';
 
@@ -25,8 +26,14 @@ import useVaultStore from './vault-store';
  * never managed to read it — and every consumer rendered the first meaning for both. That is #211:
  * the panel mounts while the vault is locked, `dexie-storage.get()` answers `{}` for a locked vault,
  * and the resulting empty set was indistinguishable from a vault with no accounts in it.
+ *
+ * - `empty`: not read, as while the vault is locked.
+ * - `loading`: a read is under way.
+ * - `ready`: read; `storedKeys` is what the vault holds.
+ * - `failed`: the vault is unlocked but the last read failed (#504). Nothing is known about its
+ *   accounts, so no surface may say it holds none; they offer to try again instead.
  */
-export type AccountHydration = 'empty' | 'loading' | 'ready';
+export type AccountHydration = 'empty' | 'loading' | 'ready' | 'failed';
 
 interface AccountState {
   storedKeys: Set<AccountSummary>;
@@ -96,6 +103,16 @@ const useAccountStore = defineStore('account', {
     needsActiveAccount(state): boolean {
       return state.hydration === 'ready' && state.storedKeys.size > 0 && !this.activeAccount;
     },
+
+    /**
+     * The vault is unlocked but its accounts could not be read (#504).
+     *
+     * Not the same as a vault with no accounts, which `hasNoAccounts` reports: surfaces show an error
+     * with Try again, which calls `getKeys` again.
+     */
+    readFailed(state): boolean {
+      return state.hydration === 'failed';
+    },
   },
 
   actions: {
@@ -150,11 +167,14 @@ const useAccountStore = defineStore('account', {
           ? activeAlias
           : undefined;
         this.hydration = 'ready';
-      } catch (error) {
-        // A read that threw has told us nothing about the vault, so the accounts stay unhydrated
-        // rather than being reported as an empty vault.
-        this.hydration = 'empty';
-        throw error;
+      } catch (error: unknown) {
+        // A read that threw has told us nothing about the vault, so it is never reported as an empty
+        // one (#504). The accounts held from an earlier read are kept but no longer `ready`, and the
+        // failure is settled here: every surface reads `readFailed`, and none has to catch it.
+        this.hydration = 'failed';
+        logService.log(LogLevel.WARN, '[AccountStore] Could not read the accounts', {
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     },
     /**

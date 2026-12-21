@@ -107,6 +107,32 @@ describe('vault-service (bridge messaging)', () => {
     await expect(isVaultUnlocked()).resolves.toBe(false);
   });
 
+  describe('readVaultUnlocked (#504)', () => {
+    it.each([true, false])('answers %s as the background does', async (unlocked) => {
+      setBridge(async () => ({ data: unlocked }));
+
+      const { readVaultUnlocked } = await import('@/services/vault-service');
+      await expect(readVaultUnlocked()).resolves.toBe(unlocked);
+    });
+
+    // Unlike `isVaultUnlocked`, a call that could not ask is not taken to mean "locked".
+    it('throws when the background cannot be asked', async () => {
+      setBridge(async () => {
+        throw new Error('bridge down');
+      });
+
+      const { readVaultUnlocked } = await import('@/services/vault-service');
+      await expect(readVaultUnlocked()).rejects.toThrow();
+    });
+
+    it('throws when the answer is not a yes or no', async () => {
+      setBridge(async () => ({ data: undefined }));
+
+      const { readVaultUnlocked } = await import('@/services/vault-service');
+      await expect(readVaultUnlocked()).rejects.toThrow('No response from background');
+    });
+  });
+
   it('getVaultView returns the view: accounts by id, alias and creation date (#240)', async () => {
     const send = vi
       .fn()

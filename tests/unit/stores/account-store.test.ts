@@ -263,6 +263,73 @@ describe('account-store', () => {
     });
   });
 
+  describe('an unlocked vault whose accounts could not be read (#504)', () => {
+    it('is reported as a failed read, never as a vault with no accounts', async () => {
+      mockGet.mockRejectedValue(new Error('No response from background'));
+      mockGetActive.mockResolvedValue('alpha');
+      unlockVault();
+      const store = useAccountStore();
+
+      // Settled here: the nine surfaces that call this on mount do not have to catch it.
+      await expect(store.getKeys()).resolves.toBeUndefined();
+
+      expect(store.hydration).toBe('failed');
+      expect(store.readFailed).toBe(true);
+      expect(store.hasNoAccounts).toBe(false);
+      expect(store.needsActiveAccount).toBe(false);
+      expect(store.isHydrated).toBe(false);
+    });
+
+    it('keeps the accounts from an earlier read, without calling them current', async () => {
+      const alpha = buildKey({ alias: 'alpha' });
+      mockGet.mockResolvedValueOnce({ alpha });
+      mockGetActive.mockResolvedValue('alpha');
+      unlockVault();
+      const store = useAccountStore();
+      await store.getKeys();
+
+      mockGet.mockRejectedValueOnce(new Error('No response from background'));
+      await store.getKeys();
+
+      expect(store.readFailed).toBe(true);
+      expect(Array.from(store.storedKeys)).toStrictEqual([alpha]);
+      expect(store.activeKey).toBe('alpha');
+    });
+
+    it('recovers when a later read succeeds', async () => {
+      const alpha = buildKey({ alias: 'alpha' });
+      mockGet.mockRejectedValueOnce(new Error('No response from background'));
+      mockGet.mockResolvedValueOnce({ alpha });
+      mockGetActive.mockResolvedValue('alpha');
+      unlockVault();
+      const store = useAccountStore();
+
+      await store.getKeys();
+      expect(store.readFailed).toBe(true);
+
+      await store.getKeys();
+      expect(store.readFailed).toBe(false);
+      expect(store.isHydrated).toBe(true);
+      expect(store.activeAccount).toStrictEqual(alpha);
+    });
+
+    it('is cleared by a lock, which leaves the accounts unread', async () => {
+      mockGet.mockRejectedValue(new Error('No response from background'));
+      mockGetActive.mockResolvedValue(undefined);
+      const store = useAccountStore();
+      store.followVaultLockState();
+      useVaultStore().isUnlocked = true;
+      await nextTick();
+      await vi.waitFor(() => expect(store.readFailed).toBe(true));
+
+      useVaultStore().isUnlocked = false;
+      await nextTick();
+
+      expect(store.hydration).toBe('empty');
+      expect(store.readFailed).toBe(false);
+    });
+  });
+
   describe('activeAccount', () => {
     it('resolves the alias in activeKey against the stored keys', async () => {
       const alpha = buildKey({ alias: 'alpha' });

@@ -364,7 +364,19 @@ export async function quickSignEvent(
     };
   }
 
-  const accounts = await get();
+  let accounts: Awaited<ReturnType<typeof get>>;
+  try {
+    accounts = await get();
+  } catch {
+    // A failed read is not "no account", and nothing is signed without one (#504).
+    return {
+      success: false,
+      publishStatus: 'not-attempted',
+      relayResults: [],
+      error: 'Could not read the accounts.',
+      code: ErrorCode.GEN_UNKNOWN,
+    };
+  }
   let selectedAccount: AccountSummary | undefined;
 
   if (accountAlias) {
