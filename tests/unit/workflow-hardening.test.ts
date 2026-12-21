@@ -37,6 +37,10 @@ describe('workflow hardening', () => {
           /^threenine\/\.github\/\.github\/workflows\/pr-review-bot(-v2)?\.yml@[0-9a-f]{40}$/,
         ),
       ]);
+      // The workflow takes its scripts and agent prompts from `scripts_ref`, so that must be the
+      // same commit: otherwise the pin would fix the workflow file and nothing it runs.
+      const pinned = uses[0]!.split('@')[1];
+      expect(source.match(/^\s+scripts_ref:\s*(\S+)\s*$/m)?.[1]).toBe(pinned);
       return;
     }
 
