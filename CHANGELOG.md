@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.4.0](https://github.com/diogel-io/porwr/compare/v0.3.2...v0.4.0) (2026-12-22)
+
+
+### Features
+
+* add a Blossom server search to Media Management ([#499](https://github.com/diogel-io/porwr/issues/499)) ([26673db](https://github.com/diogel-io/porwr/commit/26673dbafa9e97aafec02ada09bc7ed5a2b4d222)), closes [#497](https://github.com/diogel-io/porwr/issues/497)
+* add an image gallery to the Media management page ([#486](https://github.com/diogel-io/porwr/issues/486)) ([3ea63ac](https://github.com/diogel-io/porwr/commit/3ea63acf8b0a102b3def1274e4614cd4a29d32e3))
+* add NIP-46 remote signer accounts ([#451](https://github.com/diogel-io/porwr/issues/451)) ([6fda17d](https://github.com/diogel-io/porwr/commit/6fda17d5271d8ba9d384d293fe794a97a2ff5a77))
+* explain in the gallery when a Blossom server does not list media ([#501](https://github.com/diogel-io/porwr/issues/501)) ([983a234](https://github.com/diogel-io/porwr/commit/983a2345b9696131f03e0bb7ff6b76a48ab36fae)), closes [#498](https://github.com/diogel-io/porwr/issues/498)
+* head the Blossom server card "Blossom Media Server Configuration" ([#493](https://github.com/diogel-io/porwr/issues/493)) ([8a4aa69](https://github.com/diogel-io/porwr/commit/8a4aa696f067b192a3a8ecaeabdcabf653a8ea15)), closes [#490](https://github.com/diogel-io/porwr/issues/490)
+* head the Media gallery card "Media" and drop its hint ([#496](https://github.com/diogel-io/porwr/issues/496)) ([d4ffeb0](https://github.com/diogel-io/porwr/commit/d4ffeb0eae7a78efadef1217c224487d2e492354))
+* label the Blossom server field "Blossom Server" and drop its hint ([#494](https://github.com/diogel-io/porwr/issues/494)) ([1da7aac](https://github.com/diogel-io/porwr/commit/1da7aac972fe5b9ba72c3af4c0052c775fa4500a)), closes [#491](https://github.com/diogel-io/porwr/issues/491)
+* move the Blossom server list explanation into an information icon ([#492](https://github.com/diogel-io/porwr/issues/492)) ([13293cc](https://github.com/diogel-io/porwr/commit/13293cc943cd660e818a0e0d397c64fa1b521a1d)), closes [#489](https://github.com/diogel-io/porwr/issues/489)
+* offer new or restore when setting up a vault ([#484](https://github.com/diogel-io/porwr/issues/484)) ([d6ea887](https://github.com/diogel-io/porwr/commit/d6ea887a21b69d6ac86333a90dee4fe67dcbc6bd))
+* **wallet:** prepare the Coinos connection for Coinos v3 ([#473](https://github.com/diogel-io/porwr/issues/473)) ([cf51d86](https://github.com/diogel-io/porwr/commit/cf51d86ca196e25fd25513f0c808d1ea7655d56a))
+
+
+### Bug Fixes
+
+* **approvals:** carry out an approved request as the account it names ([#459](https://github.com/diogel-io/porwr/issues/459)) ([77aa06b](https://github.com/diogel-io/porwr/commit/77aa06b179a57ca79c8216a831e726ed0ca0ada7))
+* **approvals:** never answer a decrypt of the account's own data from a grant ([#458](https://github.com/diogel-io/porwr/issues/458)) ([0a8dba9](https://github.com/diogel-io/porwr/commit/0a8dba9713660412894321ee126453aa3aa015a7))
+* ask which account to use after a vault restore instead of spinning ([#503](https://github.com/diogel-io/porwr/issues/503)) ([d5f6f9a](https://github.com/diogel-io/porwr/commit/d5f6f9af320eb5ab54fa6fa99c78983088d86305))
+* don't treat a failed vault read as no vault ([#488](https://github.com/diogel-io/porwr/issues/488)) ([0703a76](https://github.com/diogel-io/porwr/commit/0703a7682ecf202a566077127335adae7545cced)), closes [#485](https://github.com/diogel-io/porwr/issues/485)
+* drop threenine.blossom.band from the bundled Blossom servers ([#500](https://github.com/diogel-io/porwr/issues/500)) ([91a3df5](https://github.com/diogel-io/porwr/commit/91a3df5e53d6d922d2651151c5e0590cf3a34f48))
+* **nip47:** check the wallet's key on every response ([#449](https://github.com/diogel-io/porwr/issues/449)) ([1166cbd](https://github.com/diogel-io/porwr/commit/1166cbd2d8deab4e31d6c64109acb70f9bceb6c5))
+* **relays:** show the relay list editor only once the account's list is read ([#455](https://github.com/diogel-io/porwr/issues/455)) ([478a1e4](https://github.com/diogel-io/porwr/commit/478a1e477cf62401a2d3ddd1ae3f5c650a2cabe8))
+* say the accounts could not be read instead of showing no keys ([#505](https://github.com/diogel-io/porwr/issues/505)) ([6f11435](https://github.com/diogel-io/porwr/commit/6f1143554f5eade706757d031264fe3af829bd14)), closes [#504](https://github.com/diogel-io/porwr/issues/504)
+
 ## [0.3.2](https://github.com/diogel-io/porwr/compare/v0.3.1...v0.3.2) (2026-11-03)
 
 
