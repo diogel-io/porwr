@@ -5,9 +5,9 @@ import type { SubscribeManyParams } from 'nostr-tools/abstract-pool';
 
 const storage = vi.hoisted(() => ({ fallback: undefined as unknown }));
 
-vi.mock('@/services/storage-service', () => ({
-  FALLBACK_RELAYS: 'nostr:fallback-relays',
-  storageService: { get: vi.fn(() => Promise.resolve(storage.fallback)) },
+// The fallback relays are read from the protected store, never from `chrome.storage.local`.
+vi.mock('@/services/network-settings', () => ({
+  readStoredFallbackRelays: vi.fn(() => Promise.resolve(storage.fallback)),
 }));
 
 import {

@@ -2,6 +2,7 @@ import type { WebElement } from 'selenium-webdriver';
 
 import { startEmptyRelay, type EmptyRelay } from '../fixtures/empty-relay';
 import { expect, test, until } from '../fixtures/firefox';
+import { PUT_PROTECTED_SOURCE } from '../fixtures/network-settings';
 
 /**
  * The Media page's gallery in Firefox (porwr#483).
@@ -40,8 +41,9 @@ test('the gallery explains an unreachable server and leaves Save working', async
   await createVault();
 
   const seeded = await driver.executeAsyncScript<unknown>(
-    'const [account, relayUrl, server, done] = arguments;' +
-      'browser.storage.local.set({ "nostr:fallback-relays": [relayUrl], "nostr:blossom-server": server })' +
+    PUT_PROTECTED_SOURCE +
+      'const [account, relayUrl, server, done] = arguments;' +
+      'putProtected({ "protected:fallback-relays": [relayUrl], "protected:blossom-server": server })' +
       '  .then(() => browser.runtime.sendMessage({ type: "accounts.add", payload: { alias: account.alias, privkey: account.privkey } }))' +
       '  .then((added) => browser.storage.local.set({ "nostr:active": account.alias }).then(() => done(added)))' +
       '  .catch((e) => done("seed failed: " + String(e)));',

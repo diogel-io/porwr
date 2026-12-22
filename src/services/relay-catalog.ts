@@ -1,7 +1,7 @@
 import { db } from '@/services/database';
 import { normalizeRelayUrl, isRestrictedHostname } from '@/services/relay-url';
 import { logService, LogLevel } from '@/services/log-service';
-import { FALLBACK_RELAYS, storageService } from '@/services/storage-service';
+import { readStoredFallbackRelays } from '@/services/network-settings';
 import type { RelayCatalogEntry, RelayDiscoveryState } from '@/types/relay';
 import { RELAY_SEEDS } from '@/data/relay-seeds';
 
@@ -23,9 +23,11 @@ export async function loadSeedRelays(): Promise<{
 
   // Use the same fallback relay source for consistency across the app.
   // This allows the catalog seeds to stay in sync with what the user considers "fallback" relays.
-  const storedSeeds = await storageService.get<string[]>(FALLBACK_RELAYS);
-  const seedsToUse =
-    Array.isArray(storedSeeds) && storedSeeds.length > 0 ? storedSeeds : RELAY_SEEDS;
+  const stored = await readStoredFallbackRelays();
+  const storedSeeds = Array.isArray(stored)
+    ? stored.filter((relay): relay is string => typeof relay === 'string')
+    : [];
+  const seedsToUse = storedSeeds.length > 0 ? storedSeeds : RELAY_SEEDS;
 
   for (const seedUrl of seedsToUse) {
     const result = normalizeRelayUrl(seedUrl);

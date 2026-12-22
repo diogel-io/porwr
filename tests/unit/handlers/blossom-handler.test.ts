@@ -119,6 +119,7 @@ describe('BlossomHandler', () => {
         uploading: false,
         url: 'https://blossom.example.com/file.txt',
       }),
+      'session',
     );
   });
 
@@ -153,10 +154,24 @@ describe('BlossomHandler', () => {
     expect(storageService.set).toHaveBeenLastCalledWith(
       BLOSSOM_UPLOAD_STATUS,
       expect.objectContaining({ uploading: false, error: 'failed' }),
+      'session',
     );
     // Neither the user's key nor the connection's client key signs an upload token.
     expect(finalizeEvent).not.toHaveBeenCalled();
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('chooses no account when none is active: nothing is signed, sent or made active (#503)', async () => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    vi.mocked(storageService.get).mockResolvedValue(null as never);
+
+    const result = await handleBlossomUpload(payload);
+
+    expect(result.success).toBe(false);
+    expect(finalizeEvent).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    expect(storageService.set).not.toHaveBeenCalledWith(NOSTR_ACTIVE, expect.anything());
   });
 
   it('should return error when vault is locked', async () => {
@@ -172,6 +187,7 @@ describe('BlossomHandler', () => {
         uploading: false,
         error: 'failed',
       }),
+      'session',
     );
   });
 
@@ -215,6 +231,7 @@ describe('BlossomHandler', () => {
     expect(storageService.set).toHaveBeenCalledWith(
       BLOSSOM_UPLOAD_STATUS,
       expect.objectContaining({ uploading: false, error: 'failed' }),
+      'session',
     );
   });
 
@@ -367,6 +384,7 @@ describe('BlossomHandler', () => {
           url: null,
           error: expect.stringContaining('https'),
         }),
+        'session',
       );
     });
 

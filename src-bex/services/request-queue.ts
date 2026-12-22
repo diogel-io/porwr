@@ -101,17 +101,18 @@ const tryClaimSlot = (id: string, origin: string): 'origin' | 'global' | null =>
 };
 
 /**
- * Enqueue writes, one at a time.
+ * Queue reads and writes, one at a time.
  *
- * Each write reads the session queue and writes it back, so two at once could each drop the
- * other's record. A record missing from the queue can never expire or be interrupted, and would
- * hold its slot until the worker restarts; a parallel flood is exactly when that would happen.
+ * Every operation here reads the session queue and may write it back: an enqueue, a decision, an
+ * interrupt, presenting a request, and any read at all, since reading applies expiry. Two at once
+ * could each write over the other's change, so each exported operation runs through this chain
+ * and sees the queue as the one before it left it. The functions it runs must not call it again.
  */
-let enqueueTail: Promise<unknown> = Promise.resolve();
+let queueTail: Promise<unknown> = Promise.resolve();
 
-const serialiseEnqueue = <T>(task: () => Promise<T>): Promise<T> => {
-  const run = enqueueTail.then(task, task);
-  enqueueTail = run.catch(() => undefined);
+const serialise = <T>(task: () => Promise<T>): Promise<T> => {
+  const run = queueTail.then(task, task);
+  queueTail = run.catch(() => undefined);
   return run;
 };
 
@@ -261,7 +262,7 @@ const pendingOf = (records: ApprovalRequestRecord[]): ApprovalRequestRecord[] =>
 
 export const listPendingRequests = async (
   now: number = Date.now(),
-): Promise<ApprovalRequestRecord[]> => pendingOf(await loadQueue(now));
+): Promise<ApprovalRequestRecord[]> => pendingOf(await serialise(() => loadQueue(now)));
 
 export const getPendingCount = async (now: number = Date.now()): Promise<number> =>
   (await listPendingRequests(now)).length;
@@ -275,7 +276,7 @@ export const getPendingCount = async (now: number = Date.now()): Promise<number>
 export const getCurrentRequest = async (
   now: number = Date.now(),
 ): Promise<ApprovalRequestRecord | null> => {
-  const records = await loadQueue(now);
+  const records = await serialise(() => loadQueue(now));
   const notice = await findNotice(records);
   if (notice) return notice;
   const pending = pendingOf(records);
@@ -287,17 +288,20 @@ export const getCurrentRequest = async (
  *
  * Refuses any other id, so a stale panel cannot clear a notice it was never shown.
  */
-export const dismissNotice = async (id: string, now: number = Date.now()): Promise<boolean> => {
-  if ((await readNoticeId()) !== id) return false;
+export const dismissNotice = (id: string, now: number = Date.now()): Promise<boolean> =>
+  serialise(async () => {
+    if ((await readNoticeId()) !== id) return false;
 
-  await clearNotice();
-  const records = await loadQueue(now);
-  // Written even when nothing is dropped: the write is what tells every panel to re-read.
-  await writeRecords(
-    records.filter((record) => record.id !== id || !isTerminal(record.state)).map(toDurableRecord),
-  );
-  return true;
-};
+    await clearNotice();
+    const records = await loadQueue(now);
+    // Written even when nothing is dropped: the write is what tells every panel to re-read.
+    await writeRecords(
+      records
+        .filter((record) => record.id !== id || !isTerminal(record.state))
+        .map(toDurableRecord),
+    );
+    return true;
+  });
 
 /**
  * Clear any notice once no panel is left to show it (S11).
@@ -321,10 +325,12 @@ export const clearNoticeWhenNoPanel = async (now: number = Date.now()): Promise<
  * (porwr#334). Only a presented request raises a notice when it expires, and a request the user
  * has moved away from is no longer being read.
  */
-export const markPresented = async (
+export const markPresented = (
   id: string,
   now: number = Date.now(),
-): Promise<ApprovalRequestRecord | null> => {
+): Promise<ApprovalRequestRecord | null> => serialise(() => presentRequest(id, now));
+
+const presentRequest = async (id: string, now: number): Promise<ApprovalRequestRecord | null> => {
   const records = await loadQueue(now);
   const target = records.find((record) => record.id === id);
   if (!target || isTerminal(target.state)) return null;
@@ -342,14 +348,14 @@ export const markPresented = async (
  *
  * Used when the panel disconnects: closing the panel is never a decision (#113).
  */
-export const requeuePresented = async (now: number = Date.now()): Promise<void> => {
-  const records = await loadQueue(now);
-  const next = records.map(
-    (record): ApprovalRequestRecord =>
+export const requeuePresented = (now: number = Date.now()): Promise<void> =>
+  serialise(async () => {
+    const records = await loadQueue(now);
+    const next = records.map((record): ApprovalRequestRecord =>
       record.state === 'presented' ? { ...record, state: 'queued' } : record,
-  );
-  await writeRecords(next.map(toDurableRecord));
-};
+    );
+    await writeRecords(next.map(toDurableRecord));
+  });
 
 /**
  * Enqueue a request and wait for its terminal outcome.
@@ -367,9 +373,8 @@ export const enqueueRequest = async (
   // Before the first await: see `liveRequests`.
   if (tryClaimSlot(id, input.origin)) {
     // Expiry is applied on read, not timed, so requests that have already expired may still hold
-    // slots. Apply it once, which releases them, and try again. The sweep writes the queue, so it
-    // runs in the enqueue chain: a sweep from a stale read could otherwise drop a new record.
-    await serialiseEnqueue(() => loadQueue(now));
+    // slots. Apply it once, which releases them, and try again.
+    await serialise(() => loadQueue(now));
     const scope = tryClaimSlot(id, input.origin);
     if (scope) {
       logService.log(LogLevel.WARN, '[Queue] Refused a request because the queue is full', {
@@ -380,7 +385,7 @@ export const enqueueRequest = async (
     }
   }
   try {
-    return await serialiseEnqueue(() => writeNewRequest(id, input, content, now));
+    return await serialise(() => writeNewRequest(id, input, content, now));
   } catch (error) {
     // A request that never reached the queue must not hold its slot.
     forgetRequest(id);
@@ -449,17 +454,17 @@ export const assignAccountsToWaitingRequests = async (
   const needsAccount = (record: ApprovalRequestRecord): boolean =>
     !isTerminal(record.state) && record.accountPubkey === null;
 
-  const origins = new Set((await loadQueue(now)).filter(needsAccount).map((r) => r.origin));
+  const waiting = await serialise(() => loadQueue(now));
+  const origins = new Set(waiting.filter(needsAccount).map((r) => r.origin));
   if (origins.size === 0) return [];
 
   const accounts = new Map<string, RequestAccount | null>();
   for (const origin of origins) accounts.set(origin, await resolve(origin));
 
   // Read again before writing: resolving awaits storage, and a request enqueued or decided in the
-  // meantime must not be overwritten with the earlier snapshot. The read and the write run in the
-  // enqueue chain, so a request enqueued while this writes is not lost from the queue. Naming runs
-  // on every panel read of the queue, not only at unlock (diogel-io/workspace#227).
-  return serialiseEnqueue(async () => {
+  // meantime must not be overwritten with the earlier snapshot. Naming runs on every panel read of
+  // the queue, not only at unlock (diogel-io/workspace#227).
+  return serialise(async () => {
     const updated: ApprovalRequestRecord[] = [];
     const next = (await loadQueue(now)).map((record) => {
       const account = needsAccount(record) ? accounts.get(record.origin) : null;
@@ -479,7 +484,7 @@ export const getRequestRecord = async (
   id: string,
   now: number = Date.now(),
 ): Promise<ApprovalRequestRecord | null> =>
-  (await loadQueue(now)).find((record) => record.id === id) ?? null;
+  (await serialise(() => loadQueue(now))).find((record) => record.id === id) ?? null;
 
 /**
  * Apply a user decision to one request.
@@ -498,7 +503,7 @@ export const submitDecision = async (
   }
   deciding.add(id);
   try {
-    return await applyDecision(id, decision, now);
+    return await serialise(() => applyDecision(id, decision, now));
   } finally {
     deciding.delete(id);
   }
@@ -532,6 +537,21 @@ const applyDecision = async (
       id,
       state: target.state,
     });
+    return { applied: false, reason: 'already-resolved' };
+  }
+
+  // An approval is carried out by the page's waiting call. A request with none, whatever its
+  // record says, has nothing to carry it out, so it is ended here and never reported as approved.
+  if (decision.approved && !liveCallbacks.has(id)) {
+    logService.log(LogLevel.WARN, '[Queue] Refused an approval for a request nobody waits on', {
+      id,
+    });
+    const ended: ApprovalRequestRecord = { ...target, state: 'interrupted' };
+    await raiseNoticeFor(records, [ended]);
+    await writeRecords(
+      records.map((record) => (record.id === id ? ended : record)).map(toDurableRecord),
+    );
+    forgetRequest(id);
     return { applied: false, reason: 'already-resolved' };
   }
 
@@ -587,9 +607,11 @@ const applyDecision = async (
  * Every non-terminal persisted request has lost its live callback, so it becomes `interrupted`
  * and can never be approved (D7).
  */
-export const reconcileInterruptedRequests = async (
+export const reconcileInterruptedRequests = (
   now: number = Date.now(),
-): Promise<ApprovalRequestRecord[]> => {
+): Promise<ApprovalRequestRecord[]> => serialise(() => reconcile(now));
+
+const reconcile = async (now: number): Promise<ApprovalRequestRecord[]> => {
   const records = await loadQueue(now);
   const interrupted: ApprovalRequestRecord[] = [];
 
@@ -618,14 +640,15 @@ export const reconcileInterruptedRequests = async (
  * Keeps the one held as a notice: this runs at startup straight after reconciliation, which is
  * what raises the interrupted notice in the first place (S14).
  */
-export const pruneResolvedRequests = async (now: number = Date.now()): Promise<void> => {
-  const records = await loadQueue(now);
-  const noticeId = await readNoticeId();
-  const next = records.filter((record) => !isTerminal(record.state) || record.id === noticeId);
-  if (next.length !== records.length) {
-    await writeRecords(next.map(toDurableRecord));
-  }
-};
+export const pruneResolvedRequests = (now: number = Date.now()): Promise<void> =>
+  serialise(async () => {
+    const records = await loadQueue(now);
+    const noticeId = await readNoticeId();
+    const next = records.filter((record) => !isTerminal(record.state) || record.id === noticeId);
+    if (next.length !== records.length) {
+      await writeRecords(next.map(toDurableRecord));
+    }
+  });
 
 /**
  * Interrupt every live request for an origin whose page has gone.
@@ -664,7 +687,13 @@ export const interruptRequestsForAccount = async (
 ): Promise<ApprovalRequestRecord[]> =>
   interruptMatching((record) => record.accountPubkey === accountPubkey, { accountPubkey }, now);
 
-const interruptMatching = async (
+const interruptMatching = (
+  matches: (record: ApprovalRequestRecord) => boolean,
+  logContext: Record<string, string>,
+  now: number,
+): Promise<ApprovalRequestRecord[]> => serialise(() => interruptNow(matches, logContext, now));
+
+const interruptNow = async (
   matches: (record: ApprovalRequestRecord) => boolean,
   logContext: Record<string, string>,
   now: number,
@@ -704,4 +733,5 @@ export const __resetLiveCallbacksForTests = (): void => {
   requestContent.clear();
   liveRequests.clear();
   queueChangeListeners.clear();
+  queueTail = Promise.resolve();
 };

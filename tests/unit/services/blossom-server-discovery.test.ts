@@ -14,9 +14,9 @@ vi.mock('nostr-tools', () => ({
   },
 }));
 
-vi.mock('@/services/storage-service', () => ({
-  FALLBACK_RELAYS: 'nostr:fallback-relays',
-  storageService: { get: vi.fn(() => Promise.resolve(mocks.stored)) },
+// The fallback relays are read from the protected store, never from `chrome.storage.local`.
+vi.mock('@/services/network-settings', () => ({
+  readStoredFallbackRelays: vi.fn(() => Promise.resolve(mocks.stored)),
 }));
 
 vi.mock('@/data/relay-seeds', () => ({ RELAY_SEEDS: ['wss://default.example'] }));

@@ -1036,3 +1036,95 @@ describe('request queue', () => {
     });
   });
 });
+
+// Every operation reads the queue and may write it back, so they run one at a time: none writes
+// over another's change.
+describe('operations that overlap', () => {
+  beforeEach(() => {
+    store.clear();
+    __resetLiveCallbacksForTests();
+    vi.clearAllMocks();
+  });
+
+  it('interrupts every waiting request when their page ports all go at once', async () => {
+    const queued = await Promise.all([
+      enqueueRequest(baseInput),
+      enqueueRequest(baseInput),
+      enqueueRequest(baseInput),
+    ]);
+
+    await Promise.all(queued.map(({ record }) => interruptRequest(record.id)));
+
+    expect(readStored().map((record) => record.state)).toEqual([
+      'interrupted',
+      'interrupted',
+      'interrupted',
+    ]);
+    for (const { decision } of queued) {
+      await expect(decision).resolves.toMatchObject({ approved: false, ending: 'interrupted' });
+    }
+    expect(await getPendingCount()).toBe(0);
+  });
+
+  it('keeps a request enqueued while another is interrupted, and frees the interrupted slot', async () => {
+    const first = await enqueueRequest(baseInput);
+
+    const [, second] = await Promise.all([
+      interruptRequest(first.record.id),
+      enqueueRequest({ ...baseInput, origin: 'https://other.example' }),
+    ]);
+
+    expect(readStored().map((record) => [record.id, record.state])).toEqual([
+      [first.record.id, 'interrupted'],
+      [second.record.id, 'queued'],
+    ]);
+
+    // No slot is held by a request that has ended: the origin can fill its share again.
+    await pruneResolvedRequests();
+    for (let i = 0; i < MAX_PENDING_PER_ORIGIN; i += 1) await enqueueRequest(baseInput);
+    await expect(enqueueRequest(baseInput)).rejects.toBeInstanceOf(RequestQueueFullError);
+  });
+
+  it('applies a decision and an interrupt for two requests without losing either', async () => {
+    const first = await enqueueRequest(baseInput);
+    const second = await enqueueRequest(baseInput);
+
+    const [decided] = await Promise.all([
+      submitDecision(first.record.id, { approved: true, duration: 'once' }),
+      interruptRequest(second.record.id),
+      markPresented(second.record.id),
+    ]);
+
+    expect(decided.applied).toBe(true);
+    expect(readStored().map((record) => record.state)).toEqual(['approved', 'interrupted']);
+  });
+});
+
+describe('an approval for a request nobody waits on', () => {
+  beforeEach(() => {
+    store.clear();
+    __resetLiveCallbacksForTests();
+    vi.clearAllMocks();
+  });
+
+  it('is refused, and the request is ended rather than reported approved', async () => {
+    const { record } = await enqueueRequest(baseInput);
+    // The page's waiting call is gone, as after a worker restart, but the record still says queued.
+    __resetLiveCallbacksForTests();
+
+    const result = await submitDecision(record.id, { approved: true, duration: 'once' });
+
+    expect(result).toEqual({ applied: false, reason: 'already-resolved' });
+    expect(readStored()[0]?.state).toBe('interrupted');
+  });
+
+  it('still lets the user reject it', async () => {
+    const { record } = await enqueueRequest(baseInput);
+    __resetLiveCallbacksForTests();
+
+    const result = await submitDecision(record.id, { approved: false, duration: 'once' });
+
+    expect(result.applied).toBe(true);
+    expect(readStored()[0]?.state).toBe('rejected');
+  });
+});

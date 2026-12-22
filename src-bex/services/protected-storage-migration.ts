@@ -1,4 +1,6 @@
 import {
+  BLOSSOM_SERVER,
+  FALLBACK_RELAYS,
   PERMISSIONS_KEY,
   SITE_BINDINGS_KEY,
   storageService,
@@ -8,8 +10,11 @@ import {
 import {
   hasProtected,
   PROTECTED_AUTO_LOCK_MINUTES,
+  PROTECTED_BLOSSOM_SERVER,
+  PROTECTED_FALLBACK_RELAYS,
   PROTECTED_LAST_ACTIVITY,
   PROTECTED_LEGACY_MOVE_DONE,
+  PROTECTED_NETWORK_MOVE_DONE,
   PROTECTED_PERMISSIONS,
   PROTECTED_SITE_BINDINGS,
   setProtected,
@@ -26,6 +31,42 @@ export const MOVED_KEYS: ReadonlyArray<readonly [string, ProtectedKey]> = [
   [VAULT_AUTO_LOCK_MINUTES, PROTECTED_AUTO_LOCK_MINUTES],
   [VAULT_LAST_ACTIVITY, PROTECTED_LAST_ACTIVITY],
 ];
+
+/**
+ * The fallback relays and the Blossom server, which moved later than the keys above and so have a
+ * marker of their own.
+ */
+export const MOVED_NETWORK_KEYS: ReadonlyArray<readonly [string, ProtectedKey]> = [
+  [BLOSSOM_SERVER, PROTECTED_BLOSSOM_SERVER],
+  [FALLBACK_RELAYS, PROTECTED_FALLBACK_RELAYS],
+];
+
+/** Only a value of the kind its setting holds is moved: a string, or a list of strings. */
+const movableNetworkValue = (oldKey: string, value: unknown): string | string[] | null => {
+  if (oldKey === BLOSSOM_SERVER) return typeof value === 'string' && value ? value : null;
+  if (!Array.isArray(value)) return null;
+  const relays = value.filter((relay): relay is string => typeof relay === 'string');
+  return relays.length > 0 ? relays : null;
+};
+
+/**
+ * Move the Blossom server and the fallback relays out of `chrome.storage.local`, once per install.
+ * After the marker is set nothing in the old keys is copied; they are deleted every time.
+ */
+async function migrateNetworkSettings(): Promise<void> {
+  const oldKeys = MOVED_NETWORK_KEYS.map(([oldKey]) => oldKey);
+  const legacy = await storageService.getMultiple(oldKeys);
+
+  if (!(await hasProtected(PROTECTED_NETWORK_MOVE_DONE))) {
+    for (const [oldKey, newKey] of MOVED_NETWORK_KEYS) {
+      const value = movableNetworkValue(oldKey, legacy[oldKey]);
+      if (value === null || (await hasProtected(newKey))) continue;
+      await setProtected(newKey, value);
+    }
+    await setProtected(PROTECTED_NETWORK_MOVE_DONE, true);
+  }
+  await storageService.remove(oldKeys);
+}
 
 /**
  * Whether the move has already happened on this install.
@@ -70,6 +111,7 @@ export async function migrateProtectedStorage(): Promise<number> {
   }
 
   await storageService.remove(MOVED_KEYS.map(([oldKey]) => oldKey));
+  await migrateNetworkSettings();
 
   // A request can arrive before this runs (page handlers are registered at load) and cache an
   // empty list. Clearing the caches makes the next read see what was migrated. If a grant was

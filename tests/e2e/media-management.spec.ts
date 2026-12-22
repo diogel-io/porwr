@@ -7,6 +7,7 @@ import { expect, test } from './fixtures/relays';
 import { createVault, seedAccount, TEST_ACCOUNT } from './fixtures/vault';
 import { startEmptyRelay, useOnlyRelay, type EmptyRelay } from './fixtures/empty-relay';
 import { BLOSSOM_SEEDS } from '../../src/data/blossom-seeds';
+import { setBlossomServer, setFallbackRelays } from './fixtures/network-settings';
 
 /**
  * Media Management edits the account's Blossom User Server List, kind 10063 (porwr#417).
@@ -53,10 +54,7 @@ const OLD_FIELD_HINT = 'URL of the Blossom server for image uploads';
 async function openMediaPage(page: Page, relay: string): Promise<void> {
   await createVault(page);
   // Point the app at the local relay before adding the account, as dm-relays.spec.ts does.
-  await page.evaluate(
-    (list) => chrome.storage.local.set({ 'nostr:fallback-relays': list }),
-    [relay],
-  );
+  await setFallbackRelays(page, [relay]);
   await seedAccount(page);
   // Opened fresh, so the page's first load of the list is the one asserted on (see dm-relays.spec.ts).
   const mediaPage = page.url().replace(/#.*$/, '#/media');
@@ -205,7 +203,7 @@ async function stubBlossom(
 async function openGallery(page: Page, relay: EmptyRelay, server = BLOSSOM): Promise<void> {
   await createVault(page);
   await useOnlyRelay(page, relay);
-  await page.evaluate((url) => chrome.storage.local.set({ 'nostr:blossom-server': url }), server);
+  await setBlossomServer(page, server);
   await seedAccount(page);
   const mediaPage = page.url().replace(/#.*$/, '#/media');
   await page.goto('about:blank');

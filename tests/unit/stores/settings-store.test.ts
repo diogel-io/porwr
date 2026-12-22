@@ -3,8 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { isProxy } from 'vue';
 import useSettingsStore, { RemoteImagesSignalError } from '@/stores/settings-store';
 import {
-  BLOSSOM_SERVER,
-  FALLBACK_RELAYS,
+  NETWORK_SETTINGS_CHANGED_KEY,
   QUICK_PUBLISH_CLIENT_TAG,
   REMOTE_IMAGES_CHANGED_KEY,
   storageService,
@@ -16,7 +15,11 @@ import {
 import { RELAY_SEEDS } from '@/data/relay-seeds';
 import { logService } from '@/services/log-service';
 import { PROFILE_SEARCH_RELAY_SEEDS } from '@/data/profile-search-relay-seeds';
-import { PROTECTED_LOAD_REMOTE_IMAGES } from '@/services/protected-settings-keys';
+import {
+  PROTECTED_BLOSSOM_SERVER,
+  PROTECTED_FALLBACK_RELAYS,
+  PROTECTED_LOAD_REMOTE_IMAGES,
+} from '@/services/protected-settings-keys';
 import { protectedStore } from '../mocks/protected-settings';
 
 // Mock storage service
@@ -41,6 +44,8 @@ describe('SettingsStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
+    protectedStore.clear();
+    vi.mocked(storageService.getMultiple).mockResolvedValue({});
     vi.mocked(getStoredProfileSearchRelays).mockResolvedValue(undefined);
   });
 
@@ -66,26 +71,59 @@ describe('SettingsStore', () => {
   it('should read stored fallback relays during getSettings', async () => {
     const storedRelays = ['wss://my-relay.com'];
     /* eslint-disable @typescript-eslint/unbound-method */
-    vi.mocked(storageService.getMultiple).mockResolvedValue({
-      [FALLBACK_RELAYS]: storedRelays,
-    });
+    protectedStore.set(PROTECTED_FALLBACK_RELAYS, storedRelays);
 
     const store = useSettingsStore();
     await store.getSettings();
 
     expect(store.fallbackRelays).toEqual(storedRelays);
-    expect(storageService.getMultiple).toHaveBeenCalledWith(
-      expect.arrayContaining([FALLBACK_RELAYS]),
-    );
     /* eslint-enable @typescript-eslint/unbound-method */
+  });
+
+  it('takes neither the relays nor the Blossom server from chrome.storage.local', async () => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    vi.mocked(storageService.getMultiple).mockResolvedValue({
+      'nostr:fallback-relays': ['wss://planted.example'],
+      'nostr:blossom-server': 'https://planted.example',
+    });
+
+    const store = useSettingsStore();
+    await store.getSettings();
+
+    expect(store.fallbackRelays).toEqual(DEFAULT_FALLBACK_RELAYS);
+    expect(store.blossomServer).toBe('https://blossom.primal.net');
+  });
+
+  it('reads both again from the protected store when another surface signals a change', async () => {
+    const store = useSettingsStore();
+    store.listenToStorageChanges();
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const listener = vi.mocked(storageService.onChanged).mock.calls[0]![0];
+    protectedStore.set(PROTECTED_FALLBACK_RELAYS, ['wss://chosen.example']);
+    protectedStore.set(PROTECTED_BLOSSOM_SERVER, 'https://chosen.example');
+
+    // The old keys changing does nothing; the signal's own value is never used.
+    listener(
+      {
+        'nostr:fallback-relays': { newValue: ['wss://planted.example'] },
+        'nostr:blossom-server': { newValue: 'https://planted.example' },
+      },
+      'local',
+    );
+    await Promise.resolve();
+    expect(store.fallbackRelays).toEqual(DEFAULT_FALLBACK_RELAYS);
+
+    listener({ [NETWORK_SETTINGS_CHANGED_KEY]: { newValue: ['wss://planted.example'] } }, 'local');
+
+    await vi.waitFor(() => expect(store.fallbackRelays).toEqual(['wss://chosen.example']));
+    expect(store.blossomServer).toBe('https://chosen.example');
   });
 
   it('should read stored profile search relays during getSettings', async () => {
     const storedRelays = ['wss://profiles.example.com/'];
     /* eslint-disable @typescript-eslint/unbound-method */
-    vi.mocked(storageService.getMultiple).mockResolvedValue({
-      [FALLBACK_RELAYS]: ['wss://my-relay.com'],
-    });
+    protectedStore.set(PROTECTED_FALLBACK_RELAYS, ['wss://my-relay.com']);
+    vi.mocked(storageService.getMultiple).mockResolvedValue({});
     vi.mocked(getStoredProfileSearchRelays).mockResolvedValue(storedRelays);
 
     const store = useSettingsStore();
@@ -99,9 +137,7 @@ describe('SettingsStore', () => {
   it('should survive repeated reads without mutation', async () => {
     const storedRelays = ['wss://my-relay.com'];
     /* eslint-disable @typescript-eslint/unbound-method */
-    vi.mocked(storageService.getMultiple).mockResolvedValue({
-      [FALLBACK_RELAYS]: storedRelays,
-    });
+    protectedStore.set(PROTECTED_FALLBACK_RELAYS, storedRelays);
 
     const store = useSettingsStore();
     await store.getSettings();
@@ -115,9 +151,8 @@ describe('SettingsStore', () => {
 
   it('should handle empty or invalid stored values safely', async () => {
     /* eslint-disable @typescript-eslint/unbound-method */
-    vi.mocked(storageService.getMultiple).mockResolvedValue({
-      [FALLBACK_RELAYS]: [], // Empty list
-    });
+    protectedStore.set(PROTECTED_FALLBACK_RELAYS, []); // Empty list
+    vi.mocked(storageService.getMultiple).mockResolvedValue({});
 
     const store = useSettingsStore();
     await store.getSettings();
@@ -125,9 +160,8 @@ describe('SettingsStore', () => {
     // Should keep default if stored is empty (as per implementation logic)
     expect(store.fallbackRelays).toEqual(DEFAULT_FALLBACK_RELAYS);
 
-    vi.mocked(storageService.getMultiple).mockResolvedValue({
-      [FALLBACK_RELAYS]: null, // Invalid value
-    });
+    protectedStore.set(PROTECTED_FALLBACK_RELAYS, null); // Invalid value
+    vi.mocked(storageService.getMultiple).mockResolvedValue({});
 
     await store.getSettings();
     expect(store.fallbackRelays).toEqual(DEFAULT_FALLBACK_RELAYS);
@@ -136,9 +170,8 @@ describe('SettingsStore', () => {
 
   it('should handle empty profile search relay storage by using defaults', async () => {
     /* eslint-disable @typescript-eslint/unbound-method */
-    vi.mocked(storageService.getMultiple).mockResolvedValue({
-      [FALLBACK_RELAYS]: ['wss://my-relay.com'],
-    });
+    protectedStore.set(PROTECTED_FALLBACK_RELAYS, ['wss://my-relay.com']);
+    vi.mocked(storageService.getMultiple).mockResolvedValue({});
     vi.mocked(getStoredProfileSearchRelays).mockResolvedValue([]);
 
     const store = useSettingsStore();
@@ -156,7 +189,13 @@ describe('SettingsStore', () => {
 
     expect(store.fallbackRelays).toEqual(newRelays);
     /* eslint-disable @typescript-eslint/unbound-method */
-    expect(storageService.set).toHaveBeenCalledWith(FALLBACK_RELAYS, newRelays);
+    expect(protectedStore.get(PROTECTED_FALLBACK_RELAYS)).toEqual(newRelays);
+    // Other surfaces are told to read again by a signal that carries a time, never the relays.
+    expect(storageService.set).toHaveBeenCalledWith(
+      NETWORK_SETTINGS_CHANGED_KEY,
+      expect.any(Number),
+    );
+    expect(storageService.set).toHaveBeenCalledTimes(1);
     /* eslint-enable @typescript-eslint/unbound-method */
   });
 
@@ -166,7 +205,7 @@ describe('SettingsStore', () => {
 
     expect(store.fallbackRelays).toEqual(DEFAULT_FALLBACK_RELAYS);
     /* eslint-disable @typescript-eslint/unbound-method */
-    expect(storageService.set).toHaveBeenCalledWith(FALLBACK_RELAYS, DEFAULT_FALLBACK_RELAYS);
+    expect(protectedStore.get(PROTECTED_FALLBACK_RELAYS)).toEqual(DEFAULT_FALLBACK_RELAYS);
     /* eslint-enable @typescript-eslint/unbound-method */
   });
 
@@ -420,13 +459,12 @@ describe('SettingsStore', () => {
   describe('fallback relays (diogel-io/workspace#142, T19)', () => {
     /* eslint-disable @typescript-eslint/unbound-method */
     it('drops stored plaintext ws:// relays to public hosts when it loads', async () => {
-      vi.mocked(storageService.getMultiple).mockResolvedValue({
-        [FALLBACK_RELAYS]: [
-          'ws://relay.example.com',
-          'wss://relay.damus.io',
-          'ws://localhost:7777',
-        ],
-      });
+      protectedStore.set(PROTECTED_FALLBACK_RELAYS, [
+        'ws://relay.example.com',
+        'wss://relay.damus.io',
+        'ws://localhost:7777',
+      ]);
+      vi.mocked(storageService.getMultiple).mockResolvedValue({});
       const store = useSettingsStore();
 
       await store.getSettings();
@@ -436,9 +474,11 @@ describe('SettingsStore', () => {
 
     it('logs each dropped relay once, however often settings load', async () => {
       const log = vi.spyOn(logService, 'log');
-      vi.mocked(storageService.getMultiple).mockResolvedValue({
-        [FALLBACK_RELAYS]: ['ws://once.example.com', 'wss://relay.damus.io'],
-      });
+      protectedStore.set(PROTECTED_FALLBACK_RELAYS, [
+        'ws://once.example.com',
+        'wss://relay.damus.io',
+      ]);
+      vi.mocked(storageService.getMultiple).mockResolvedValue({});
       const store = useSettingsStore();
 
       await store.getSettings();
@@ -455,9 +495,8 @@ describe('SettingsStore', () => {
     });
 
     it('skips malformed stored entries instead of failing to load', async () => {
-      vi.mocked(storageService.getMultiple).mockResolvedValue({
-        [FALLBACK_RELAYS]: [42, null, 'wss://relay.damus.io'],
-      });
+      protectedStore.set(PROTECTED_FALLBACK_RELAYS, [42, null, 'wss://relay.damus.io']);
+      vi.mocked(storageService.getMultiple).mockResolvedValue({});
       const store = useSettingsStore();
 
       await expect(store.getSettings()).resolves.toBeUndefined();
@@ -466,9 +505,8 @@ describe('SettingsStore', () => {
     });
 
     it('uses no relay, not the public seeds, when every stored relay is plaintext', async () => {
-      vi.mocked(storageService.getMultiple).mockResolvedValue({
-        [FALLBACK_RELAYS]: ['ws://relay.example.com'],
-      });
+      protectedStore.set(PROTECTED_FALLBACK_RELAYS, ['ws://relay.example.com']);
+      vi.mocked(storageService.getMultiple).mockResolvedValue({});
       const store = useSettingsStore();
 
       await store.getSettings();
@@ -477,9 +515,8 @@ describe('SettingsStore', () => {
     });
 
     it('uses the seeds for a list of https:// entries, which are unusable but not plaintext', async () => {
-      vi.mocked(storageService.getMultiple).mockResolvedValue({
-        [FALLBACK_RELAYS]: ['https://relay.example.com'],
-      });
+      protectedStore.set(PROTECTED_FALLBACK_RELAYS, ['https://relay.example.com']);
+      vi.mocked(storageService.getMultiple).mockResolvedValue({});
       const store = useSettingsStore();
 
       await store.getSettings();
@@ -488,9 +525,8 @@ describe('SettingsStore', () => {
     });
 
     it('still uses the seeds when the stored list holds nothing usable for another reason', async () => {
-      vi.mocked(storageService.getMultiple).mockResolvedValue({
-        [FALLBACK_RELAYS]: ['not a relay'],
-      });
+      protectedStore.set(PROTECTED_FALLBACK_RELAYS, ['not a relay']);
+      vi.mocked(storageService.getMultiple).mockResolvedValue({});
       const store = useSettingsStore();
 
       await store.getSettings();
@@ -502,9 +538,8 @@ describe('SettingsStore', () => {
 
   describe('loading once (diogel-io/workspace#142)', () => {
     it('does not reload settings for every read of a list the wss:// rule emptied', async () => {
-      vi.mocked(storageService.getMultiple).mockResolvedValue({
-        [FALLBACK_RELAYS]: ['ws://only.example.com'],
-      });
+      protectedStore.set(PROTECTED_FALLBACK_RELAYS, ['ws://only.example.com']);
+      vi.mocked(storageService.getMultiple).mockResolvedValue({});
       const store = useSettingsStore();
 
       await expect(store.getFallbackRelays()).resolves.toEqual([]);
@@ -550,7 +585,11 @@ describe('SettingsStore', () => {
 
       // Kept without a trailing slash, as a kind 10063 `server` tag carries it (porwr#417).
       expect(store.blossomServer).toBe('https://media.example.org');
-      expect(storageService.set).toHaveBeenCalledWith(BLOSSOM_SERVER, 'https://media.example.org');
+      expect(protectedStore.get(PROTECTED_BLOSSOM_SERVER)).toBe('https://media.example.org');
+      expect(storageService.set).toHaveBeenCalledWith(
+        NETWORK_SETTINGS_CHANGED_KEY,
+        expect.any(Number),
+      );
     });
 
     it.each([
@@ -569,9 +608,8 @@ describe('SettingsStore', () => {
     });
 
     it('keeps a stored server that is not https://, rather than swapping in the default', async () => {
-      vi.mocked(storageService.getMultiple).mockResolvedValue({
-        [BLOSSOM_SERVER]: 'http://media.example.org/',
-      });
+      protectedStore.set(PROTECTED_BLOSSOM_SERVER, 'http://media.example.org/');
+      vi.mocked(storageService.getMultiple).mockResolvedValue({});
       const store = useSettingsStore();
 
       await store.getSettings();

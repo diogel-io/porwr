@@ -1,8 +1,7 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import {
-  BLOSSOM_SERVER,
   DARK_MODE,
-  FALLBACK_RELAYS,
+  NETWORK_SETTINGS_CHANGED_KEY,
   QUICK_PUBLISH_CLIENT_TAG,
   REMOTE_IMAGES_CHANGED_KEY,
   REQUEST_EXPIRY_MINUTES,
@@ -28,6 +27,12 @@ import {
 } from '@/services/relay-url';
 import { LogLevel, logService } from '@/services/log-service';
 import { normalizeBlossomServer } from '@/services/blossom-server';
+import {
+  readStoredBlossomServer,
+  readStoredFallbackRelays,
+  writeBlossomServer,
+  writeFallbackRelays,
+} from '@/services/network-settings';
 import {
   getStoredProfileSearchRelays,
   setStoredProfileSearchRelays,
@@ -160,18 +165,11 @@ const useSettingsStore = defineStore('settings', {
 
     async getSettings(): Promise<void> {
       const result = await storageService.getMultiple([
-        BLOSSOM_SERVER,
         DARK_MODE,
         REQUEST_EXPIRY_MINUTES,
-        FALLBACK_RELAYS,
         QUICK_PUBLISH_CLIENT_TAG,
       ]);
-      if (result[BLOSSOM_SERVER] && typeof result[BLOSSOM_SERVER] === 'string') {
-        // Kept as stored, even when it is not https://: the Media page shows it with the reason, and
-        // the background refuses to upload to it. Swapping in the default would send the user's
-        // images to a server they never chose (T21, #142).
-        this.blossomServer = result[BLOSSOM_SERVER];
-      }
+      await this.refreshNetworkSettings();
       if (Object.prototype.hasOwnProperty.call(result, DARK_MODE)) {
         this.darkMode = Boolean(result[DARK_MODE]);
       }
@@ -183,12 +181,6 @@ const useSettingsStore = defineStore('settings', {
         // Clamped on read as well as on write: the background applies the same clamp, and the
         // UI must never present a value the background would refuse (ADR D8).
         this.requestExpiryMinutes = clampRequestExpiryMinutes(result[REQUEST_EXPIRY_MINUTES]);
-      }
-      if (
-        Array.isArray(result[FALLBACK_RELAYS]) &&
-        (result[FALLBACK_RELAYS] as unknown[]).length > 0
-      ) {
-        this.fallbackRelays = resolveFallbackRelays(result[FALLBACK_RELAYS] as unknown[]);
       }
       this.quickPublishClientTag = result[QUICK_PUBLISH_CLIENT_TAG] !== false;
       await this.refreshLoadRemoteImages();
@@ -208,6 +200,22 @@ const useSettingsStore = defineStore('settings', {
       this.settingsLoaded = true;
     },
 
+    /**
+     * Reads the Blossom server and the fallback relays from the protected store, where a content
+     * script cannot set them. A setting with nothing stored is left as it is, on its default.
+     */
+    async refreshNetworkSettings(): Promise<void> {
+      const server = await readStoredBlossomServer();
+      // Kept as stored, even when it is not https://: the Media page shows it with the reason, and
+      // the background refuses to upload to it. Swapping in the default would send the user's
+      // images to a server they never chose (T21, #142).
+      if (typeof server === 'string' && server) this.blossomServer = server;
+      const relays = await readStoredFallbackRelays();
+      if (Array.isArray(relays) && relays.length > 0) {
+        this.fallbackRelays = resolveFallbackRelays(relays as unknown[]);
+      }
+    },
+
     /** Saves an https:// Blossom server. Throws for anything else, and leaves the setting unchanged. */
     async setBlossomServer(url: string): Promise<void> {
       const result = normalizeBlossomServer(url);
@@ -215,7 +223,7 @@ const useSettingsStore = defineStore('settings', {
         throw new Error(result.error ?? 'Enter a valid Blossom server URL');
       }
       this.blossomServer = result.url;
-      await storageService.set(BLOSSOM_SERVER, result.url);
+      await writeBlossomServer(result.url);
     },
 
     async setDarkMode(dark: boolean): Promise<void> {
@@ -298,7 +306,7 @@ const useSettingsStore = defineStore('settings', {
       } else {
         this.fallbackRelays = filtered;
       }
-      await storageService.set(FALLBACK_RELAYS, this.fallbackRelays);
+      await writeFallbackRelays(this.fallbackRelays);
     },
 
     async setProfileSearchRelays(relays: string[]): Promise<void> {
@@ -326,11 +334,9 @@ const useSettingsStore = defineStore('settings', {
 
       storageService.onChanged((changes, areaName) => {
         if (areaName === 'local') {
-          if (BLOSSOM_SERVER in changes) {
-            const newValue = changes[BLOSSOM_SERVER].newValue;
-            if (typeof newValue === 'string' && newValue.length > 0) {
-              this.blossomServer = newValue;
-            }
+          // The signal carries no value: both settings are read from the protected store.
+          if (NETWORK_SETTINGS_CHANGED_KEY in changes) {
+            void this.refreshNetworkSettings();
           }
           if (DARK_MODE in changes) {
             const newValue = changes[DARK_MODE].newValue;
@@ -341,13 +347,6 @@ const useSettingsStore = defineStore('settings', {
           }
           if (QUICK_PUBLISH_CLIENT_TAG in changes) {
             this.quickPublishClientTag = changes[QUICK_PUBLISH_CLIENT_TAG].newValue !== false;
-          }
-          if (FALLBACK_RELAYS in changes) {
-            const newValue = changes[FALLBACK_RELAYS].newValue;
-            this.fallbackRelays =
-              Array.isArray(newValue) && newValue.length > 0
-                ? resolveFallbackRelays(newValue as unknown[])
-                : DEFAULT_FALLBACK_RELAYS;
           }
         }
       });
