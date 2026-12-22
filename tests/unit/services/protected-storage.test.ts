@@ -120,6 +120,30 @@ describe('moving protected state out of content-script storage', () => {
     expect(local.size).toBe(0);
   });
 
+  it('finishes a move that was cut short, even after an unlock wrote a last-activity time', async () => {
+    local.set('nostr:permissions', [GRANT]);
+    local.set('vault:auto-lock-minutes', 30);
+    const set = vi.spyOn(protectedStore, 'set').mockImplementation((key, value) => {
+      if (key === 'protected:permissions') throw new Error('write failed');
+      Map.prototype.set.call(protectedStore, key, value);
+      return protectedStore;
+    });
+    await expect(migrateProtectedStorage()).rejects.toThrow('write failed');
+    set.mockRestore();
+    expect(protectedStore.has('protected:legacy-move-done')).toBe(false);
+    expect(local.has('nostr:permissions')).toBe(true);
+
+    // The user unlocks before the next start.
+    protectedStore.set('protected:last-activity', 1234);
+
+    await expect(migrateProtectedStorage()).resolves.toBe(2);
+
+    expect(protectedStore.get('protected:permissions')).toEqual([GRANT]);
+    expect(protectedStore.get('protected:auto-lock-minutes')).toBe(30);
+    expect(protectedStore.get('protected:legacy-move-done')).toBe(true);
+    expect(local.size).toBe(0);
+  });
+
   it('deletes old keys even when there is nothing to copy', async () => {
     await expect(migrateProtectedStorage()).resolves.toBe(0);
 

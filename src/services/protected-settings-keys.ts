@@ -25,10 +25,17 @@ export const PROTECTED_LOAD_REMOTE_IMAGES = 'protected:load-remote-images' as co
  */
 export const PROTECTED_LEGACY_MOVE_DONE = 'protected:legacy-move-done' as const;
 
+/**
+ * Set when that move begins. With no done marker beside it, the move was cut short and is finished
+ * at the next start.
+ */
+export const PROTECTED_LEGACY_MOVE_STARTED = 'protected:legacy-move-started' as const;
+
 export type ProtectedKey =
   | typeof PROTECTED_PERMISSIONS
   | typeof PROTECTED_SITE_BINDINGS
   | typeof PROTECTED_AUTO_LOCK_MINUTES
   | typeof PROTECTED_LAST_ACTIVITY
   | typeof PROTECTED_LOAD_REMOTE_IMAGES
-  | typeof PROTECTED_LEGACY_MOVE_DONE;
+  | typeof PROTECTED_LEGACY_MOVE_DONE
+  | typeof PROTECTED_LEGACY_MOVE_STARTED;
