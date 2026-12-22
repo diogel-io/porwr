@@ -86,11 +86,14 @@ describe('auto-lock service', () => {
       await expect(isAutoLockOverdue(NOW)).resolves.toBe(false);
     });
 
-    // `background.ts` cannot be imported, so this reads its source, as other boundary tests do.
+    // `background.ts` cannot be imported, so this reads its source, as other boundary tests do. It
+    // restores through `restoreVaultAtStartup`, which asks this before the key is restored
+    // (`tests/unit/services/vault-startup.test.ts`), and through nothing else (#506).
     it('is what the background asks before restoring the unlocked key', () => {
       const source = readFileSync(resolve(__dirname, '../../../src-bex/background.ts'), 'utf8');
 
-      expect(source).toContain('restoreVaultState(isAutoLockOverdue)');
+      expect(source).toContain('await restoreVaultAtStartup()');
+      expect(source).not.toContain('restoreVaultState');
     });
   });
 

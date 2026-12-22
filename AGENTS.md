@@ -116,6 +116,9 @@ test to get a pass.
    webln `getInfo`, messaging, contacts, blossom, relay-browser, permissions). It serves the raw
    `chrome.runtime.onMessage` listener, which only Porwr's own pages may use, plus the one page
    action still dispatched (`webln.getInfo`, which a stored WebLN grant answers).
+   Both channels wait for the background's start-up (`initialized` in `background.ts`) before a
+   handler runs, so a restarted worker never answers while the unlocked vault is still being
+   restored (#506).
 5. Vault state itself (encryption, lock/unlock, account storage) lives in
    `src-bex/vault.ts`, with persistence through `src/services/storage-service.ts` /
    `dexie-storage.ts` / `database.ts` (Dexie/IndexedDB).
@@ -207,6 +210,12 @@ only, and `nostrconnect://` is not implemented.
 - `src-bex/services/auto-lock.ts` manages the inactivity timer (`startAutoLockTimer`,
   `resetAutoLockTimer`, `restoreLastActivity`, `checkAutoLock`); `activity.mark` /
   most bridge calls reset it.
+- `src-bex/services/vault-startup.ts` restores the unlocked vault when the background starts, after
+  the auto-lock check. A start-up that cannot make that check leaves the vault locked, with no
+  session key or marker behind.
+- A page that knows the vault is unlocked reads the accounts with `get({ failIfLocked: true })`
+  (`src/services/dexie-storage.ts`), as the account store does: a "locked" answer is then a failed
+  read, never a vault with no accounts.
 - Frontend composables `src/composables/useVault.ts`, `useVaultManagement.ts`,
   `useVaultAutoLock.ts`, `useAccounts.ts` wrap vault bridge calls for Vue components/pages.
 - Pinia stores: `src/stores/account-store.ts`, `vault-store.ts`, `settings-store.ts`.
