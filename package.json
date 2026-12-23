@@ -25,28 +25,28 @@
     "record:sidebar": "npm run build:chrome && playwright test --config tests/recordings/playwright.config.ts"
   },
   "dependencies": {
-    "@noble/hashes": "^2.5.0",
+    "@noble/hashes": "^2.5.1",
     "@quasar/extras": "^2.1.0",
     "@scure/base": "^2.5.1",
     "dexie": "^4.4.7",
     "nostr-tools": "^2.26.1",
-    "pinia": "^4.1.0",
+    "pinia": "^4.1.1",
     "quasar": "^2.36.0",
-    "vue": "^3.5.47",
-    "vue-i18n": "^11.5.0",
-    "vue-router": "^5.7.1"
+    "vue": "^3.5.48",
+    "vue-i18n": "^11.5.2",
+    "vue-router": "^5.7.6"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@intlify/unplugin-vue-i18n": "^11.2.9",
-    "@pinia/testing": "^2.0.2",
-    "@playwright/test": "^1.66.0",
+    "@intlify/unplugin-vue-i18n": "^11.2.10",
+    "@pinia/testing": "^2.0.3",
+    "@playwright/test": "^1.66.1",
     "@quasar/app-vite": "^3.10.4",
     "@types/crypto-js": "^4.2.2",
     "@types/node": "^26.6.12",
     "@types/selenium-webdriver": "^4.35.7",
     "@types/ws": "^8.18.2",
-    "@vitejs/plugin-vue": "^6.1.1",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "@vue/eslint-config-prettier": "^10.2.0",
     "@vue/eslint-config-typescript": "^14.9.0",
@@ -63,8 +63,8 @@
     "vite-plugin-checker": "^0.14.5",
     "vitest": "^5.1.0",
     "vue-eslint-parser": "^10.4.1",
-    "vue-tsc": "^3.4.1",
-    "ws": "^8.22.1"
+    "vue-tsc": "^3.4.4",
+    "ws": "^8.23.4"
   },
   "engines": {
     "node": "^22.22 || ^24 || ^26 || ^28"
