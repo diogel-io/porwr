@@ -80,6 +80,70 @@ describe('moving protected state out of content-script storage', () => {
     expect(local.has('vault:auto-lock-minutes')).toBe(false);
   });
 
+  it('writes the marker once, not on every start', async () => {
+    await migrateProtectedStorage();
+    const set = vi.spyOn(protectedStore, 'set');
+
+    await migrateProtectedStorage();
+
+    expect(set).not.toHaveBeenCalled();
+    set.mockRestore();
+  });
+
+  it('moves once: an old key written after the move is deleted, never copied', async () => {
+    await expect(migrateProtectedStorage()).resolves.toBe(0);
+    expect(protectedStore.get('protected:legacy-move-done')).toBe(true);
+
+    local.set('nostr:permissions', [GRANT]);
+    local.set('nostr:site-bindings', [{ origin: 'https://example.com', pubkey: 'a'.repeat(64) }]);
+    local.set('vault:auto-lock-minutes', 0);
+
+    await expect(migrateProtectedStorage()).resolves.toBe(0);
+
+    expect(protectedStore.has('protected:permissions')).toBe(false);
+    expect(protectedStore.has('protected:site-bindings')).toBe(false);
+    expect(protectedStore.has('protected:auto-lock-minutes')).toBe(false);
+    expect(local.size).toBe(0);
+    expect(clearPermissionCache).not.toHaveBeenCalled();
+  });
+
+  it('counts an install that already has a protected last-activity time as moved', async () => {
+    protectedStore.set('protected:last-activity', 1234);
+    local.set('nostr:permissions', [GRANT]);
+    local.set('vault:auto-lock-minutes', 0);
+
+    await expect(migrateProtectedStorage()).resolves.toBe(0);
+
+    expect(protectedStore.has('protected:permissions')).toBe(false);
+    expect(protectedStore.has('protected:auto-lock-minutes')).toBe(false);
+    expect(protectedStore.get('protected:legacy-move-done')).toBe(true);
+    expect(local.size).toBe(0);
+  });
+
+  it('finishes a move that was cut short, even after an unlock wrote a last-activity time', async () => {
+    local.set('nostr:permissions', [GRANT]);
+    local.set('vault:auto-lock-minutes', 30);
+    const set = vi.spyOn(protectedStore, 'set').mockImplementation((key, value) => {
+      if (key === 'protected:permissions') throw new Error('write failed');
+      Map.prototype.set.call(protectedStore, key, value);
+      return protectedStore;
+    });
+    await expect(migrateProtectedStorage()).rejects.toThrow('write failed');
+    set.mockRestore();
+    expect(protectedStore.has('protected:legacy-move-done')).toBe(false);
+    expect(local.has('nostr:permissions')).toBe(true);
+
+    // The user unlocks before the next start.
+    protectedStore.set('protected:last-activity', 1234);
+
+    await expect(migrateProtectedStorage()).resolves.toBe(2);
+
+    expect(protectedStore.get('protected:permissions')).toEqual([GRANT]);
+    expect(protectedStore.get('protected:auto-lock-minutes')).toBe(30);
+    expect(protectedStore.get('protected:legacy-move-done')).toBe(true);
+    expect(local.size).toBe(0);
+  });
+
   it('deletes old keys even when there is nothing to copy', async () => {
     await expect(migrateProtectedStorage()).resolves.toBe(0);
 

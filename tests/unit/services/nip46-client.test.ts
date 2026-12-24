@@ -369,4 +369,10 @@ describe('acceptableAuthUrl', () => {
     expect(acceptableAuthUrl(42)).toBeNull();
     expect(acceptableAuthUrl(`https://signer.example/${'a'.repeat(3000)}`)).toBeNull();
   });
+
+  it('refuses a URL with a user name or password, so the host shown is the host opened', () => {
+    expect(acceptableAuthUrl('https://signer.example@other.example/login')).toBeNull();
+    expect(acceptableAuthUrl('https://user:secret@signer.example/login')).toBeNull();
+    expect(acceptableAuthUrl('https://:secret@signer.example/login')).toBeNull();
+  });
 });
