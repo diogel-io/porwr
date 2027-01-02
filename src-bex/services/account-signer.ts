@@ -19,6 +19,7 @@ import type { SignedEvent, UnsignedEvent } from '../types/background';
 import { isRemoteAccount, localSecretKeyOf, type RemoteStoredKey } from './account-key';
 import { authChallengeSlot } from './nip46-auth-challenges';
 import { Nip46BadResponseError, nip46Client, type Nip46Method } from './nip46-client';
+import { withRemoteSignerSlot } from './nip46-request-gate';
 import { MAX_PAGE_PAYLOAD_LENGTH } from './request-limits';
 
 export interface AccountSigner {
@@ -28,6 +29,8 @@ export interface AccountSigner {
   nip44Encrypt(peer: string, plaintext: string): Promise<string>;
   nip44Decrypt(peer: string, ciphertext: string): Promise<string>;
 }
+
+export const INCOMPLETE_EVENT = 'The event to sign is incomplete';
 
 /** Who the operation is for, so a remote signer's `auth_url` names the waiting site. */
 export interface SignerContext {
@@ -111,27 +114,35 @@ async function bounded(result: Promise<string>): Promise<string> {
 
 function remoteSigner(account: RemoteStoredKey, context: SignerContext): AccountSigner {
   const call = async (method: Nip46Method, params: string[]): Promise<string> => {
-    const challenge = authChallengeSlot({ origin: context.origin, accountPubkey: account.id });
-    try {
-      return await nip46Client.request(account.account.nip46, method, params, {
-        onAuthUrl: challenge.show,
-      });
-    } finally {
-      challenge.clear();
-    }
+    // Its turn first, so a site cannot have more with the signer at once than the gate allows.
+    return withRemoteSignerSlot(account.id, context.origin, async () => {
+      const challenge = authChallengeSlot({ origin: context.origin, accountPubkey: account.id });
+      try {
+        return await nip46Client.request(account.account.nip46, method, params, {
+          onAuthUrl: challenge.show,
+        });
+      } finally {
+        challenge.clear();
+      }
+    });
   };
 
   return {
     signEvent: async (event) => {
-      // NIP-46 signs exactly these four fields. A page that left out the timestamp or tags gets
-      // what a local signature would use, so the answer can still be compared with the request.
+      // NIP-46 signs exactly these four fields, as the user approved them. Nothing is filled in
+      // here: an event that lacks one is refused, as a local signature refuses it.
+      if (
+        typeof event.content !== 'string' ||
+        !Array.isArray(event.tags) ||
+        !Number.isInteger(event.created_at)
+      ) {
+        throw new Error(INCOMPLETE_EVENT);
+      }
       const template: UnsignedEvent = {
         kind: event.kind,
         content: event.content,
-        tags: Array.isArray(event.tags) ? event.tags : [],
-        created_at: Number.isInteger(event.created_at)
-          ? event.created_at
-          : Math.floor(Date.now() / 1000),
+        tags: event.tags,
+        created_at: event.created_at,
       };
       const result = await call('sign_event', [JSON.stringify(template)]);
       return checkRemoteSignedEvent(result, template, account.id);

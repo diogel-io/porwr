@@ -112,20 +112,30 @@ const serialisedLength = (value: unknown): number | null => {
   }
 };
 
+/** Tags as Nostr defines them: a list of lists of strings. */
+const isTagList = (value: unknown): value is string[][] =>
+  Array.isArray(value) &&
+  value.every((tag) => Array.isArray(tag) && tag.every((item) => typeof item === 'string'));
+
+/** A whole number of seconds, as `created_at` must be. */
+const isTimestamp = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * An event to sign must be complete before it is queued: string content, tags that are lists of
+ * strings, and a whole-number timestamp. The approval shows these fields and the signature covers
+ * them, so none is left for a signer to fill in. The kind is checked by its own rule
+ * (`event-kind.ts`).
+ */
 const checkSignEvent = (payload: Record<string, unknown>): string | null => {
   const { event } = payload;
   if (!isRecord(event)) return PAYLOAD_INVALID_MESSAGE;
-  // An event with no content or tags is the signer's to refuse; only what is present is measured.
-  if (event.content !== undefined) {
-    const content = checkString(event.content, MAX_EVENT_CONTENT_LENGTH);
-    if (content) return content;
-  }
-  if (event.tags !== undefined) {
-    if (!Array.isArray(event.tags)) return PAYLOAD_INVALID_MESSAGE;
-    const length = serialisedLength(event.tags);
-    if (length === null) return PAYLOAD_INVALID_MESSAGE;
-    if (length > MAX_EVENT_TAGS_LENGTH) return PAYLOAD_TOO_LARGE_MESSAGE;
-  }
+  const content = checkString(event.content, MAX_EVENT_CONTENT_LENGTH);
+  if (content) return content;
+  if (!isTagList(event.tags) || !isTimestamp(event.created_at)) return PAYLOAD_INVALID_MESSAGE;
+  const length = serialisedLength(event.tags);
+  if (length === null) return PAYLOAD_INVALID_MESSAGE;
+  if (length > MAX_EVENT_TAGS_LENGTH) return PAYLOAD_TOO_LARGE_MESSAGE;
   return null;
 };
 

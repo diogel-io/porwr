@@ -40,6 +40,9 @@ interface LegacyPermissionGrant {
   expiry?: number;
 }
 
+/** How long a timed (`8h`) grant lasts. */
+const TIMED_GRANT_MS = 8 * 60 * 60 * 1000;
+
 /** The duration a grant was given for, read back from whether it expires. */
 const grantDuration = (grant: Pick<PermissionGrant, 'expiry'>): '8h' | 'always' =>
   grant.expiry === undefined ? 'always' : '8h';
@@ -147,8 +150,13 @@ async function savePermissions(permissions: PermissionGrant[]): Promise<void> {
   await setProtected(PROTECTED_PERMISSIONS, permissions);
 }
 
+/**
+ * Granted, and not expired. A timed grant is the eight-hour one, so an expiry further away than
+ * that is not one Porwr wrote and does not count.
+ */
 const isLive = (grant: PermissionGrant, now: number): boolean =>
-  grant.granted && (grant.expiry === undefined || grant.expiry > now);
+  grant.granted &&
+  (grant.expiry === undefined || (grant.expiry > now && grant.expiry <= now + TIMED_GRANT_MS));
 
 const sameScope = (
   grant: PermissionGrant,
@@ -253,7 +261,7 @@ export async function grantPermission(
     eventKind,
     granted: true,
     timestamp: Date.now(),
-    ...(duration === '8h' ? { expiry: Date.now() + 8 * 60 * 60 * 1000 } : {}),
+    ...(duration === '8h' ? { expiry: Date.now() + TIMED_GRANT_MS } : {}),
   };
 
   await savePermissions([...filtered, grant]);

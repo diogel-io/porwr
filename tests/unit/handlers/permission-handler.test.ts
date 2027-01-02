@@ -530,6 +530,30 @@ describe('origin normalisation', () => {
       expect(stored[0]).toMatchObject({ eventKind: 7 });
     });
 
+    it('does not honour a timed grant that lasts longer than eight hours, and drops it', async () => {
+      const day = 24 * 60 * 60 * 1000;
+      seed([
+        fullyKeyed({ requestType: 'nip44_decrypt', eventKind: null, expiry: Date.now() + day }),
+        fullyKeyed({ eventKind: 4, expiry: Date.UTC(2999, 0, 1) }),
+        fullyKeyed({ eventKind: 7 }),
+      ]);
+
+      expect(await checkPermission(ORIGIN, ALICE, 'nip44_decrypt', null)).toEqual({
+        granted: false,
+      });
+      expect(await checkPermission(ORIGIN, ALICE, 'sign_event', 4)).toEqual({ granted: false });
+      expect(stored).toEqual([fullyKeyed({ eventKind: 7 })]);
+    });
+
+    it.each([
+      ['a string', '9999999999999'],
+      ['null', null],
+    ])('does not honour a grant whose expiry is %s', async (_name, expiry) => {
+      seed([fullyKeyed({ expiry: expiry as unknown as number })]);
+
+      expect(await checkPermission(ORIGIN, ALICE, 'sign_event', 1)).toEqual({ granted: false });
+    });
+
     it('drops a grant that expires after it was loaded, when it is next checked', async () => {
       vi.useFakeTimers();
       try {
