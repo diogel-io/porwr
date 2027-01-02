@@ -34,9 +34,18 @@ const fail = (response: unknown, fallback: string): never => {
  * no accounts", and a page that took a failed read for one told the user they had no keys while the
  * vault held them. The lock check is the strict one for the same reason: `isVaultUnlocked` answers
  * `false` when it could not ask, which would read as a locked vault.
+ *
+ * With `failIfLocked`, a locked vault throws too (#506). It is for a caller that already knows the
+ * vault is unlocked, from the session marker: a background that then says "locked" disagrees with
+ * it, and has told that caller nothing about the accounts.
  */
-export async function get(): Promise<Record<string, AccountSummary>> {
+export async function get(
+  options: { failIfLocked?: boolean } = {},
+): Promise<Record<string, AccountSummary>> {
   if (!(await readVaultUnlocked())) {
+    if (options.failIfLocked) {
+      throw new Error('The background reports the vault as locked');
+    }
     return {};
   }
   const view = await getVaultView();

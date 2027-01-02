@@ -30,8 +30,9 @@ import useVaultStore from './vault-store';
  * - `empty`: not read, as while the vault is locked.
  * - `loading`: a read is under way.
  * - `ready`: read; `storedKeys` is what the vault holds.
- * - `failed`: the vault is unlocked but the last read failed (#504). Nothing is known about its
- *   accounts, so no surface may say it holds none; they offer to try again instead.
+ * - `failed`: the vault is unlocked but the last read failed (#504), or the background answered that
+ *   it is locked while the session says it is not (#506). Nothing is known about its accounts, so no
+ *   surface may say it holds none; they offer to try again instead.
  */
 export type AccountHydration = 'empty' | 'loading' | 'ready' | 'failed';
 
@@ -158,7 +159,10 @@ const useAccountStore = defineStore('account', {
 
       this.hydration = 'loading';
       try {
-        const storedKeys = new Set(Object.values(await get()));
+        // The vault store says unlocked, from the session marker. A background that answers
+        // "locked" here disagrees with it, as a worker that has not finished starting would, and
+        // that is a failed read, not a vault with no accounts (#506).
+        const storedKeys = new Set(Object.values(await get({ failIfLocked: true })));
         const activeAlias = await getActive();
         this.storedKeys = storedKeys;
         // The stored alias can name an account this vault does not hold, as it does after a
@@ -171,6 +175,11 @@ const useAccountStore = defineStore('account', {
         // A read that threw has told us nothing about the vault, so it is never reported as an empty
         // one (#504). The accounts held from an earlier read are kept but no longer `ready`, and the
         // failure is settled here: every surface reads `readFailed`, and none has to catch it.
+        // Unless the vault locked meanwhile: then nothing was to be read, and that is not a failure.
+        if (!useVaultStore().isUnlocked) {
+          this.clearKeys();
+          return;
+        }
         this.hydration = 'failed';
         logService.log(LogLevel.WARN, '[AccountStore] Could not read the accounts', {
           error: error instanceof Error ? error.message : String(error),

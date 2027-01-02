@@ -100,7 +100,8 @@ describe('moving protected state out of content-script storage', () => {
     const source = readFileSync(resolve(__dirname, '../../../src-bex/background.ts'), 'utf8');
     const start = source.indexOf('await lockDownSessionStorage();');
     const migrate = source.indexOf('await migrateProtectedStorage()');
-    const restore = source.indexOf('await restoreLastActivity();');
+    // Reads the last activity, then restores the unlocked vault (`services/vault-startup.ts`).
+    const restore = source.indexOf('await restoreVaultAtStartup();');
 
     expect(start).toBeGreaterThan(-1);
     expect(migrate).toBeGreaterThan(start);

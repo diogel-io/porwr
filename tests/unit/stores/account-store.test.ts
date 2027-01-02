@@ -313,6 +313,34 @@ describe('account-store', () => {
       expect(store.activeAccount).toStrictEqual(alpha);
     });
 
+    // A worker that has not finished starting answers "locked" while the session marker, which the
+    // vault store follows, says unlocked. That says nothing about the accounts (#506).
+    it('asks for a read that fails when the background says the vault is locked', async () => {
+      mockGet.mockResolvedValue({});
+      mockGetActive.mockResolvedValue(undefined);
+      unlockVault();
+
+      await useAccountStore().getKeys();
+
+      expect(mockGet).toHaveBeenCalledWith({ failIfLocked: true });
+    });
+
+    it('leaves the accounts unread, not failed, when the vault locked during the read', async () => {
+      mockGet.mockImplementation(() => {
+        useVaultStore().isUnlocked = false;
+        return Promise.reject(new Error('The background reports the vault as locked'));
+      });
+      mockGetActive.mockResolvedValue(undefined);
+      unlockVault();
+      const store = useAccountStore();
+
+      await store.getKeys();
+
+      expect(store.hydration).toBe('empty');
+      expect(store.readFailed).toBe(false);
+      expect(store.hasNoAccounts).toBe(false);
+    });
+
     it('is cleared by a lock, which leaves the accounts unread', async () => {
       mockGet.mockRejectedValue(new Error('No response from background'));
       mockGetActive.mockResolvedValue(undefined);
