@@ -10,12 +10,8 @@
 import { createBridge } from '#q-app/bex/background';
 import { describeError, LogLevel, logService } from '@/services/log-service';
 import { FALLBACK_RELAYS, NOSTR_ACTIVE, storageService } from '@/services/storage-service';
-import {
-  checkAutoLock,
-  isAutoLockOverdue,
-  restoreLastActivity,
-  startAutoLockTimer,
-} from './services/auto-lock';
+import { checkAutoLock, startAutoLockTimer } from './services/auto-lock';
+import { restoreVaultAtStartup } from './services/vault-startup';
 import { initializePanelSurface, resolvePanelSurface } from './services/panel-surface';
 import {
   pruneResolvedRequests,
@@ -61,11 +57,7 @@ import type {
   BridgeError,
   StoredKey,
 } from '@/types/bridge';
-import {
-  handleVaultIsUnlocked,
-  handleVaultGetData,
-  restoreVaultState,
-} from './handlers/vault-handler';
+import { handleVaultIsUnlocked, handleVaultGetData } from './handlers/vault-handler';
 import { onVaultUnlocked } from './vault';
 import { refreshActiveAccountContacts } from './handlers/contacts';
 import {} from './handlers/permission-handler';
@@ -232,8 +224,7 @@ async function initialize(): Promise<void> {
         `[BEX] Failed to enforce log retention: ${describeError(error)}`,
       );
     });
-    await restoreLastActivity();
-    const restored = await restoreVaultState(isAutoLockOverdue);
+    const restored = await restoreVaultAtStartup();
     if (restored) {
       startAutoLockTimer();
       await checkAutoLock();
